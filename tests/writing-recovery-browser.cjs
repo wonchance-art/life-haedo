@@ -167,7 +167,9 @@ H.run(__filename, {
       const offered = await look();
       assert(offered.text.startsWith('보관하지 못한 입력이 이 기기에 남아 있습니다'), time + ': ' + offered.text);
       assert(offered.text.includes('지운 초안이나 글의 입력입니다') && offered.text.includes('새 초안으로 복구합니다') && offered.text.endsWith('외 1건'), time + ': ' + offered.text);
-      assert(!/30일|지웁니다/.test(offered.text), 'no deadline is stated because there is none: ' + offered.text);
+      // The removed deadline read '지금 고르지 않으면 30일 뒤 지웁니다'; the band's own date (e.g. '11월 30일') is not one
+      // (2026-11-30: a bare /30일/ matched today's date and failed in CI run 46331735102).
+      assert(!/30일 뒤|지웁니다|고르지 않으면/.test(offered.text), 'no deadline is stated because there is none: ' + offered.text);
       assert.deepEqual(offered.buttons, ['새 초안으로 복구', '버리기']);
       assert.equal(await H.quill(page, q => q.isEnabled()), true, time + ': the editor is not locked for a copy that restores as its own draft');
       assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('.photo-recovered button')), true, time + ': the band has the focus');
