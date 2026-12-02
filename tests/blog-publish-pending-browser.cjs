@@ -66,10 +66,7 @@ async function main() {
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
   report.browser = browser.version(); const contexts = [];
   async function device(name, width, account = accounts.a) {
-    // smoothScroll: this suite runs only with the PostgreSQL container (CI), so the 2026-12-02 sweep that sorted the
-    // suites by an app without its instant scrolls could not run it. It keeps what it had on main: the page's real
-    // smooth scrolling (makeContext in unified-home-browser.cjs scrolls at once by default).
-    const context = await makeContext(browser, server, name, account, { viewport: { width, height: 1000 }, smoothScroll: true }); contexts.push(context);
+    const context = await makeContext(browser, server, name, account, { viewport: { width, height: 1000 } }); contexts.push(context);
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if ([new URL(base).origin, cloud].includes(url.origin)) return route.fallback();

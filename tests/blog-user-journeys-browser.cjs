@@ -108,13 +108,7 @@ async function main() {
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); report.browser = browser.version();
   async function check(name, run, seedAccount = accounts.a) {
     if (process.env.JOURNEY_TEST_MATCH && !new RegExp(process.env.JOURNEY_TEST_MATCH).test(name)) return;
-    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-    // 'The just-saved matching row must remain visible after its sort position changes' (the anchor row in home.js,
-    // scrollIntoView block start: that one line is enough). The check reads the row once, so a busy machine can hide the
-    // difference: one run at a 1-minute load of 6 passed, three at 2–7 failed (independent review, MAJOR-1).
-    const server = new ShareCloud(), device = 'journey-' + report.checks.length, context = await makeContext(browser, server, device, seedAccount, { viewport: sizes[0], hasTouch: true, smoothScroll: true });
+    const server = new ShareCloud(), device = 'journey-' + report.checks.length, context = await makeContext(browser, server, device, seedAccount, { viewport: sizes[0], hasTouch: true });
     await instrumentStorage(context);
     await context.route('**/*', route => { const url = new URL(route.request().url()); if ([new URL(base).origin, cloud].includes(url.origin)) return route.fallback(); report.external.push(url.origin); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); observe(page, report, name);

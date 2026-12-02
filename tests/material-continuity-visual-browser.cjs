@@ -21,10 +21,7 @@ async function main() {
     database: databaseBase + '_material_visual_' + process.pid });
   await server.prepare(migration); await server.initialize();
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  // smoothScroll: this suite runs only with the PostgreSQL container (CI), so the 2026-12-02 sweep that sorted the
-  // suites by an app without its instant scrolls could not run it. It keeps what it had on main: the page's real
-  // smooth scrolling (makeContext in unified-home-browser.cjs scrolls at once by default).
-  const context = await makeContext(browser, server, 'material-continuity-visual', accounts.a, { viewport: { width: 820, height: 1000 }, smoothScroll: true });
+  const context = await makeContext(browser, server, 'material-continuity-visual', accounts.a, { viewport: { width: 820, height: 1000 } });
   const report = { checks: [], visual: [], consoleErrors: [], pageErrors: [], external: [], expectedErrors: 0,
     browser: browser.version(), node: process.version,
     scope: 'Real workbench/preparation/continuity UI, SDK, IndexedDB and isolated PostgreSQL material RPCs. Shared synthetic source fixture and synthetic Auth. Composition events and viewport simulation; no Apple/native IME/Google OAuth, production, installation, merge or deployment claims.' };
@@ -118,7 +115,7 @@ async function main() {
       try {
         const devices = [];
         for (const name of ['material-visual-new-source-a', 'material-visual-new-source-b']) {
-          const ctx = await makeContext(browser, server, name, accounts.a, { smoothScroll: true }); contexts.push(ctx);
+          const ctx = await makeContext(browser, server, name, accounts.a); contexts.push(ctx);
           await ctx.route('**/*', route => {
             const origin = new URL(route.request().url()).origin;
             if ([new URL(base).origin, cloud].includes(origin)) return route.fallback();

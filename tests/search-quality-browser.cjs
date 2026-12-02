@@ -209,11 +209,7 @@ async function main() {
       if (process.env.SEARCH_WIDTH && size.width !== Number(process.env.SEARCH_WIDTH)) continue;
       const label = `${count} sources / ${size.width}px`, server = new FakeCloud();
       const device = 'large-search-' + count + '-' + size.width;
-      // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-      // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-      // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-      // the return from an original to the search list must stand where it was left (within 2px): 100 and 1000 sources at 1440, 820 and 390.
-      const context = await makeContext(browser, server, device, accounts.a, { viewport: size, hasTouch: size.width <= 820, smoothScroll: true });
+      const context = await makeContext(browser, server, device, accounts.a, { viewport: size, hasTouch: size.width <= 820 });
       await context.route('**/*', route => { const u = new URL(route.request().url()); if ([new URL(base).origin, cloud].includes(u.origin)) return route.fallback(); report.external.push({ check: label, origin: u.origin }); return route.abort('blockedbyclient'); });
       await context.addInitScript(() => { window.__searchLongTasks = []; try { new PerformanceObserver(list => { for (const item of list.getEntries()) __searchLongTasks.push({ startTime: item.startTime, duration: item.duration }); }).observe({ type: 'longtask', buffered: true }); } catch {} });
       const page = await context.newPage(); page.setDefaultTimeout(30000); observe(page, report, label);

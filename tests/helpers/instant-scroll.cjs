@@ -8,8 +8,12 @@
 // tests/integrated-release-browser.cjs step 1 (d3279bd). Transitions, animations and
 // HaedoMotion stay on; the app's own scroll calls already pass behavior: 'instant'.
 //
-// How (2026-12-02, when the shared makeContext began to call this for every suite): a constructed
-// style sheet in document.adoptedStyleSheets. Until then it was the style attribute of <html>.
+// A suite asks for it with makeContext(…, { instantScroll: true }); it is never the default. A context that scrolls
+// at once makes the app's own scrolls instant too, so its checks cannot notice an app scroll that lost its
+// behavior: 'instant' (docs/design-review/ci-failures/2026-11-24-load-timeouts.md, 후속 2026-12-02).
+//
+// How (since 2026-12-02): a constructed style sheet in document.adoptedStyleSheets. Until then it was the style
+// attribute of <html>. What the attribute did was found by applying it to every suite for a day:
 //  - Not a <style> element: public pages' CSP (style-src 'self') blocks inline styles. A constructed
 //    sheet is not subject to it (checked on blog, share, cover and series: computed `auto`, no console error).
 //  - Not the style attribute: the document's HTML stays what the page made. book-edition-browser opens a

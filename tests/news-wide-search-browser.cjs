@@ -111,12 +111,7 @@ async function main() {
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
   async function check(name, run, { width = 1440, catalog = feed() } = {}) {
     if (only && !name.includes(only)) return;
-    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-    // the check of the screen's own scroll claim 'without a slow machine: … a scroll event held back 350ms after the
-    // screen's own move, are still the screen's' (a scrollTo of the screen moved the page: [[0,0],[0,0],[0,0]]).
-    const server = new FakeCloud(), context = await makeContext(browser, server, 'news-wide-' + report.checks.length, accounts.a, { viewport: { width, height: sizes[width] }, smoothScroll: true });
+    const server = new FakeCloud(), context = await makeContext(browser, server, 'news-wide-' + report.checks.length, accounts.a, { viewport: { width, height: sizes[width] } });
     // wide.reply(body) returns { status, body } or 'abort'; wide.hold delays the answer.
     const wide = { requests: [], clears: [], reply: body => ({ status: 200, body: answer(body) }), clearReply: () => ({ status: 200, body: { status: 'cleared', removed: 3 } }), hold: null, supplier: [] };
     const state = { catalog, catalogRequests: 0, wide };
