@@ -10,6 +10,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { FakeCloud, accounts, cloud, base } = require('../life-sync-browser.cjs');
 const { playwright, makeContext, ready, settle } = require('../unified-home-browser.cjs');
+const { withStartupState } = require('./startup-state.cjs');
+// The navigation itself, unchanged; a failure also says where the page's startup stood (helpers/startup-state.cjs).
+const go = (page, address) => withStartupState(page, 'goto', () => page.goto(address));
 
 const frames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 function suite(name, scope) {
@@ -32,7 +35,7 @@ function suite(name, scope) {
       if ([new URL(base).origin, cloud].includes(target.origin) || target.protocol === 'data:' || target.protocol === 'blob:') return route.fallback();
       report.external.push(target.origin + target.pathname); return route.abort('blockedbyclient');
     });
-    await page.goto(base + url); await ready(page); await settle(page);
+    await go(page, base + url); await ready(page); await settle(page);
     return { context, page, server };
   }
   async function check(title, action) {
@@ -89,7 +92,7 @@ const stages = (page, kind = 'source-edit') => page.evaluate(async kind => {
 }, kind);
 async function list(page) {
   // (A different address than the reader's own: going to the same address again is a reload, and a reload reopens the reader.)
-  await page.goto(base + '/index.html?section=records&view=sources'); await ready(page); await settle(page);
+  await go(page, base + '/index.html?section=records&view=sources'); await ready(page); await settle(page);
   await page.locator('#lifeMain[data-mode="sources"]').waitFor();
 }
 // Open an original from the records list by its exact version.

@@ -1,5 +1,31 @@
 # 구현 로드맵과 에이전트 작업 배치
 
+## 12-02 검사 진단 보강과 즉시 스크롤 기본값 철회 — 총괄, #268, 앱 판 `haedo-v225` 그대로 (2026-12-02 KST)
+
+검사·문서와 `AGENTS.md` 두 줄만 바꿨다. 앱 파일과 `sw.js`는 그대로라 판올림과 화면 변경이 없다. 구현하지 않은 에이전트가 세 회차 독립 검수했다(1·2차 조건부, 3차 통과).
+
+| 묶음 | 내용 | 검수 |
+| --- | --- | --- |
+| 시작 실패 진단 | `tests/helpers/startup-state.cjs`. `ready()` 류 대기와 도우미의 `goto`가 실패하면 가린 주소·`#lifeStartup` 문구와 변화 기록·readyState를 오류에 덧붙인다. 대기 조건·제한시간은 그대로 | 통과. 통과 경로에서 페이지를 읽지 않음, 토큰·이메일·검색어 가림 확인 |
+| 즉시 스크롤 도우미 | 공용 `makeContext`의 `{ instantScroll: true }` 선택. 고른 검사는 이전에도 모든 맥락이 즉시였던 `notes-menu`·`publish-recovery`·`integrated-release` 셋 | 통과. main과 다른 검사 파일은 열 개뿐 |
+| `news-wide-search` | 끌려 올라간 스크롤 뒤 `scrollend`를 Chromium 153(CI)은 내지 않고 Chrome 158(로컬)은 낸다. 검사를 두 경우로 나눠 두 판에서 같은 앱 규칙을 확인. [기록](../design-review/ci-failures/2026-12-02-news-wide-scrollend.md) | 두 판에서 33/33, 변이 종료 1 |
+
+- **철회한 것:** 즉시 스크롤을 `makeContext` 기본값으로 넣는 안. 1차 검수에서 `blog-user-journeys`, 2차 검수에서 `book-manuscript-layout`의 기본 움직임 단계가 앱의 즉시 스크롤 줄을 지키지 못하게 된 것이 드러났다. 변이 전수 확인 목록에서도 등록 검사 7개가 빠져 있었다. 수정 회차마다 새 누락이 나와 기본 동작을 되돌렸다. 철회한 판에서 두 변이는 종료 1(검수자 재현 3회·5회), 무변이는 종료 0이다. [기록](../design-review/ci-failures/2026-11-24-load-timeouts.md)의 후속 절.
+- **운영 규칙:** 로컬 검증의 실제 브라우저 판 기록, 공용 검사 도우미의 기본 동작은 바꾸지 않고 검사별 선택으로 넣기(`AGENTS.md` 2026-12-02 두 줄).
+- **확인:** 작업자가 철회한 판에서 공용 도우미를 쓰는 등록 브라우저 실행 202개를 돌려 200개가 종료 0(Chrome for Testing 158). 통합본에서 `news-wide-search`(158·153)·`unified-home`·`notes-menu`·`blog-user-journeys`·`daily-entry`·`book-manuscript-layout`(기본 움직임) 종료 0. 전체 검사는 CI(Chromium 153, Docker 전용 포함)로 확인한 뒤 병합한다.
+
+### 미해결(기록만, 재현하지 못함)
+
+- `daily-entry`의 `m2: a connection that answers every account check after 12 seconds…`가 로컬에서 한 번 실패했다(1분 부하 6.2, 계정 확인 요청이 하나 더 기록됨). 검사 파일은 기준과 같고 이번 변경과의 인과 경로는 찾지 못했다. 재현 시도 27회 통과. 실패 출력과 다음 조사의 출발점은 위 기록에 있다.
+- 이전부터 남은 것: `unified-home`의 `ready()` 15초, `account-library` 멈춤, `settings` 3px 한 번, `writing-sync`의 `goto` 겹침 한 번. 이번 진단 도우미가 다음 실패 때 시작 상태를 남긴다.
+- `assets/life/discovery-ui.js`의 주석 한 줄("끌려 올라간 스크롤은 `scrollend`가 없다")은 Chromium 153에만 맞다. 앱 파일이라 이번에는 두고, 다음 앱 판에서 고친다.
+
+### 다음 큰 작업 묶음 (우선순위 순)
+
+1. **B2 Markdown 블록 편집기:** 11-24 절의 1번 그대로(Tiptap 3.35.1·prosemirror-view 1.44.0 이상). 선행: v223·v224·v225 실기기 확인 의견, `haedo-blog-publish` 재배포(소유자 CLI).
+2. **조건부 출처의 비공개 경로 · RSS 운영 활성화:** 선행: 소유자 RSS 주소.
+3. **로그아웃 대기 상한과 계정 확인 요청 수 조사:** 응답 없는 폐기 요청에서도 상한 안에 `index.html`로 가게 하고, 위 `daily-entry` 미해결을 같은 인증 경로에서 함께 조사한다. 완료 기준: 상한 회귀 녹색, 저장 실패 중 로그아웃 차단·다른 탭 이동 회귀 녹색, 추가 계정 확인의 원인 확정 또는 재현 조건 기록.
+
 ## 12-02 보안 유지 갱신(DOMPurify 3.5.0·supabase-js 2.119.2)과 로그아웃 순서 — 총괄, `haedo-v225`, 실기기 확인 전 (2026-12-02 KST)
 
 소유자 지시("하던 작업 일단 끝까지 진행해")에 따라 B2(실기기 확인 뒤 시작, 11-24 결정 1)와 무관하게 끝낼 수 있는 남은 일을 냈다. 구현하지 않은 에이전트가 독립 검수했다(BLOCKER·MAJOR 0).
