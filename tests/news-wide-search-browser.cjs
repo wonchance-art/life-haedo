@@ -763,15 +763,31 @@ async function main() {
     // move that left the claim standing for good, and the next scroll with no wheel, touch or key was swallowed.
     // ‹ (the screen puts the page back) and, in the next moment, the empty 담은 글 tab: only a script is this fast, and
     // it places the pull-up inside the own move. No product code is changed for the check.
-    await check('a page pulled up by a shorter document during the screen\'s own move (scroll, no scrollend) leaves no claim: the next scroll without wheel, touch or key is the person\'s', async ({ page, wide, state }) => {
+    //
+    // 2026-12-02: whether a `scrollend` follows such a pull-up depends on the browser, not on the app. A page with no
+    // app code, scrolled down and then made shorter, gets `scroll` alone in Chromium 153.0.8010.12 (the build Playwright
+    // 1.63 pins, CI) and `scroll` then `scrollend` in Chrome 158.0.8127.36. This check asserted the first as a fact and
+    // failed where the second holds (`scroll@729 end scroll@0 end`), before it reached what it is about.
+    //  - (scroll, no scrollend): from the press of 담은 글 on, the page is given no `scrollend` (a capture listener set
+    //    before the app's code stops the event), as in a browser that fires none. The app sees the same in every
+    //    browser, so the frame rule that ends the claim (ownFrame) is what this checks everywhere.
+    //  - (the browser's own events): nothing is withheld. The pull-up must be there; a `scrollend` may follow or not.
+    for (const withheld of [true, false]) await check('a page pulled up by a shorter document during the screen\'s own move (' + (withheld ? 'scroll, no scrollend' : 'the browser\'s own events') + ') leaves no claim: the next scroll without wheel, touch or key is the person\'s', async ({ page, wide, state, context }) => {
+      // Before the app's code on every load from here (heldAnswer reloads): the app listens on window without capture.
+      await context.addInitScript(() => { window.__endsWithheld = 0; addEventListener('scrollend', event => { if (!window.__withholdEnds) return; window.__endsWithheld++; event.stopImmediatePropagation(); }, true); });
       const release = await heldAnswer(page, wide, state);
       const box = await page.locator('#discoveryList').boundingBox(); await page.mouse.move(box.x + 40, box.y + 40); await page.mouse.wheel(0, 1500); await page.waitForTimeout(600);
       assert.ok(await page.evaluate(() => scrollY) > 600, 'the list is scrolled down');
       await page.locator('#discoveryNewsSettings').click(); await frames(page); await page.waitForTimeout(400);
       await page.evaluate(() => { window.__moves = []; addEventListener('scroll', () => window.__moves.push('scroll@' + Math.round(scrollY))); addEventListener('scrollend', () => window.__moves.push('end')); });
       await page.evaluate(() => document.querySelector('#discoveryNewsSettingsBack').click()); await frames(page);
-      await page.evaluate(() => document.querySelector('#discoveryBookmarked').click()); await page.waitForTimeout(900);
-      const moves = await page.evaluate(() => window.__moves); assert.ok(moves.length && /^scroll@/.test(moves.at(-1)), 'the pull-up ended with a scroll and no scrollend: ' + moves.join(' '));
+      const pressed = await page.evaluate(hold => { window.__withholdEnds = hold; const before = window.__moves.length; document.querySelector('#discoveryBookmarked').click(); return before; }, withheld); await page.waitForTimeout(900);
+      const { moves, ends } = await page.evaluate(() => { const seen = { moves: window.__moves.slice(), ends: window.__endsWithheld }; window.__withholdEnds = false; return seen; });
+      // What the page was given after the press: the pull-up, and (withheld) nothing that ends it.
+      const after = moves.slice(pressed);
+      (report.pullUps ||= []).push({ withheld, moves: moves.join(' '), afterPress: after.join(' '), scrollendsWithheld: ends });
+      assert.ok(after.some(move => /^scroll@/.test(move)), 'the page was pulled up after 담은 글 was pressed: ' + moves.join(' ') + ' (after the press: ' + (after.join(' ') || 'nothing') + ')');
+      if (withheld) assert.ok(moves.length && /^scroll@/.test(moves.at(-1)) && !after.includes('end'), 'the pull-up ended with a scroll and no scrollend: ' + moves.join(' '));
       // 전체 again: the list is computed anew and not used yet. Then the scroll bar (a script stands in).
       await page.locator('#discoveryDiscover').click(); await idle(page); await page.waitForTimeout(900);
       const drawn = await shownIds(page); assert.equal(drawn.length, 20);
