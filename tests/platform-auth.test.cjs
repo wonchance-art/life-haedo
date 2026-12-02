@@ -465,6 +465,37 @@ test('actual bundled SDK online logout uses shared session and offline failure c
   assert.equal(auth.getAccount(), null); auth.dispose();
 });
 
+// 2026-12-02 (supabase-js 2.119.2): auth-js now removes the local session and sends SIGNED_OUT before it asks the
+// server to revoke (scope 'local'); 2.117.2 asked the server first. On a private page the SIGNED_OUT handler used to
+// send the page to login.html at that moment, so the page left while the revoke was still out and never reached
+// index.html. The owner's own logout ends on index.html and does not leave before the revoke has been answered.
+test('actual bundled SDK: own logout on a private page waits for the server revoke and ends on index.html', async () => {
+  const { env, state, auth: fake } = setup({ pathname: '/life.html', search: '?section=records' }); fake.dispose();
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const token = 'fixture.' + Buffer.from(JSON.stringify({ sub: A.id, exp })).toString('base64url') + '.fixture';
+  const records = new Map([[SESSION_KEY, JSON.stringify({ user: A, access_token: token, refresh_token: 'synthetic-refresh', expires_at: exp, expires_in: 3600, token_type: 'bearer' })]]);
+  env.localStorage = { getItem: key => records.get(key) || null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) };
+  const requested = deferred(), release = deferred(), revokes = [];
+  const factory = (url, key, options) => sdk().createClient(url, key, { ...options, global: { fetch: async (input, init) => {
+    const path = new URL(input).pathname;
+    if (path === '/auth/v1/user') return new Response(JSON.stringify(A), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    assert.equal(path, '/auth/v1/logout'); revokes.push(new Headers(init.headers).get('Authorization'));
+    requested.resolve(); await release.promise;
+    return new Response(null, { status: 204 });
+  } } });
+  const auth = createAuth(env, { config, clientFactory: factory });
+  try {
+    assert.equal((await auth.verify()).id, A.id); assert.deepEqual(state.navigations, []);
+    const leaving = auth.signOut(); await requested.promise; await tick();
+    assert.deepEqual(revokes, ['Bearer ' + token], 'the revoke carries the session that is being closed');
+    assert.equal(auth.getAccount(), null); assert.equal(state.privateElement.hidden, true);
+    assert.deepEqual(state.navigations, [], 'the page stays until the revoke has been answered');
+    release.resolve(); await leaving;
+    assert.deepEqual(state.navigations, ['index.html'], 'the own logout goes to the public home only');
+    assert.equal(records.has(SESSION_KEY), false); assert.equal(records.get(LOGOUT_KEY), '1'); assert.equal(revokes.length, 1);
+  } finally { release.resolve(); auth.dispose(); }
+});
+
 // W4 (2026-11-02): a verification scope shares one server check across one
 // bounded unit of work. These cases pin every condition that discards it.
 const serverChecks = state => state.calls.filter(name => name === 'getUser').length;
