@@ -429,7 +429,7 @@ page.waitForFunction: Timeout 15000ms exceeded.
   - 주 스레드를 8초 막으면 진단 읽기는 2.0초에 `no answer from the page in 2000ms`로 끝나고 원래 오류가 그대로 던져진다. 통과한 단계에서는 `page.evaluate`를 한 번도 부르지 않는다.
   - 정상 `ready()` 12회: 바꾼 뒤 75–112ms(중앙값 93ms), 기준 커밋 76–105ms(중앙값 87ms).
 - `pages.yml`에 등록되고 공용 도우미를 불러오는 브라우저 검사 실행 194개(Docker 전용 18개 제외)를 최종 도우미에서 돌렸다. 종료 코드 0이 192개다.
-  - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋 `219cece`의 검사로도 이 컨테이너에서 같은 문구로 실패한다(단독 3회, 전체 1회). 원인은 브라우저 판이다. 문서가 짧아져 끌려 올라간 스크롤 뒤에 Chromium 153.0.8010.12(CI)는 `scrollend`를 내지 않고 이 컨테이너의 Chrome 158.0.8127.36은 낸다. 검사 수정과 기록은 별도 브랜치 `core6/news-wide-scroll`(`2026-12-02-news-wide-scrollend.md`)에 있다. 이 브랜치에서는 그대로 실패한다.
+  - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋 `219cece`의 검사로도 이 컨테이너에서 같은 문구로 실패한다(단독 3회, 전체 1회). 원인은 브라우저 판이다. 문서가 짧아져 끌려 올라간 스크롤 뒤에 Chromium 153.0.8010.12(CI)는 `scrollend`를 내지 않고 이 컨테이너의 Chrome 158.0.8127.36은 낸다. 검사 수정과 기록은 [news-wide-search 끌려 올라간 스크롤 기록](2026-12-02-news-wide-scrollend.md)에 있고 이 변경과 같은 PR로 합쳤다. 위 종료 코드 1은 합치기 전 작업 브랜치(`core6/test-diagnostics`)에서 잰 값이다.
   - `blog-release`: 종료 코드 1. 얕은 복제에 커밋 `9479866`이 없어 브라우저를 띄우기 전에 `git show`에서 끝난다.
   - 첫 실행에서 한 번 실패하고 다시 돌린 3회는 통과한 것: `writing-sync`의 `account switch rejects held draft response…`(부하 8.3, `page.goto: Navigation to "…/login.html?next=index.html" is interrupted by another navigation to "…/index.html"`). 로그아웃 뒤 앱의 이동과 검사의 `goto`가 겹친 것으로 보이지만 재현하지 못했다. 미해결로 둔다. 검사와 앱의 이 경로는 이번에 바꾸지 않았다.
 - `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
