@@ -37,13 +37,6 @@ async function openImport(page) {
 // 백업·복원 lists the ZIP's contents after it opens; the file-format rows below
 // move down once that list fills in. #fbEstimate is written with the list.
 const backupListed = page => page.waitForFunction(() => !!document.querySelector('#fbEstimate')?.textContent);
-// html{scroll-behavior:smooth} makes Playwright's own scroll-into-view start an
-// animation that it does not wait for; under CPU load the press and release
-// then land on different rows. Bring an off-screen row to rest first.
-async function clickAtRest(locator) {
-  await locator.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
-  await locator.click();
-}
 async function photoPosts(page) {
   return page.evaluate(async () => { const s = HaedoLife.Shell.storage; return (await s.listPhotoPosts(await s.getActive())).map(({ id, status, title }) => ({ id, status, title })); });
 }
@@ -119,7 +112,14 @@ async function main() {
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] }); report.browser = browser.version();
   async function check(name, run, width = 820) {
     if (process.env.SUBVIEW_TEST_MATCH && !new RegExp(process.env.SUBVIEW_TEST_MATCH).test(name)) return;
-    const server = new FakeCloud(), context = await makeContext(browser, server, 'subview-' + report.checks.length, accounts.a, { viewport: { width, height: width === 390 ? 844 : 1000 }, hasTouch: width <= 820 });
+    // The `history:` checks keep the page's real smooth scrolling (html{scroll-behavior:smooth}): they are about the
+    // place the app puts back while the browser's own restore and the root's smooth scrolling are at work. With the
+    // app's instant scrolls and manual restoration taken out (a scratch copy, 2026-12-02), 'a place put back is not held
+    // against the wheel or a script scroll' fails under smooth scrolling (1050 !== 900) and passes when the context
+    // scrolls at once. The other checks use the shared default (instant): a click on an off-screen row lands where it
+    // was aimed, which is what clickAtRest() did here before the shared makeContext did it for every suite.
+    const smoothScroll = /^history: /.test(name);
+    const server = new FakeCloud(), context = await makeContext(browser, server, 'subview-' + report.checks.length, accounts.a, { viewport: { width, height: width === 390 ? 844 : 1000 }, hasTouch: width <= 820, smoothScroll });
     await context.route(`${cloud}/rest/v1/rpc/life_public_page_list`, route => route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }));
     await context.addInitScript(() => {
       window.__subviewEvents = [];
@@ -265,12 +265,12 @@ async function main() {
         // File formats open from 설정 → 백업·복원 and return there (2026-11-01).
         const parent = destination === 'sync' ? 'manage' : 'backup';
         if (parent === 'backup') { await page.getByRole('button', { name: '백업·복원', exact: true }).click(); await mode(page, 'backup'); await backupListed(page); }
-        await clickAtRest(page.getByRole('button', { name: label, exact: true })); await mode(page, destination);
+        await page.getByRole('button', { name: label, exact: true }).click(); await mode(page, destination);
         assert.equal(await heading(page).textContent(), title);
         if (destination === 'transfer') await capture(page, 'transfer', width);
         await back(page, parent); await page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label, label);
         if (parent === 'backup') await backupListed(page);
-        await clickAtRest(page.getByRole('button', { name: label, exact: true })); await mode(page, destination); await nav(page, 'manage'); await mode(page, 'manage');
+        await page.getByRole('button', { name: label, exact: true }).click(); await mode(page, destination); await nav(page, 'manage'); await mode(page, 'manage');
       }
       assert.deepEqual(await current(page), before);
     }, width);

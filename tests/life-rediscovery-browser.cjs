@@ -203,11 +203,12 @@ async function main() {
       const choose = page.locator('.wb-discovery-select[data-version-id="' + f.refs.seed.versionId + '"]'); await choose.focus(); await page.keyboard.press('Enter'); await page.locator('#wbDiscoverySeed').waitFor();
       assert.equal(await page.evaluate(() => document.activeElement.id), 'wbDiscoverySeed');
       const book = page.locator('.wb-discovery-result[data-version-id="' + f.refs.term.versionId + '"]').getByRole('button', { name: '이 원문 버전 열기', exact: true });
-      /* The candidate starts below the fold, so focus scrolls it into view. html { scroll-behavior: smooth } (assets/life/ui.css:14) makes
-         that scroll land on a later frame while the CSS-only tooltip (ui.css:59-60, workbench.css:164) is display:block at once at the old
-         position (CI run 41425017532). Measure the settled layout: wait for the scrollend that moved the page, never a fixed delay. */
-      const focusScroll = await book.evaluate(el => { const rect = el.getBoundingClientRect(), start = scrollY; window.__tooltipScrollEnded = false; const offscreen = rect.top < 0 || rect.bottom > innerHeight; if (offscreen) addEventListener('scrollend', function ended() { if (scrollY === start) return; window.__tooltipScrollEnded = true; removeEventListener('scrollend', ended); }); return { offscreen, start }; });
-      await book.focus(); if (focusScroll.offscreen) await page.waitForFunction(() => window.__tooltipScrollEnded);
+      /* The candidate starts below the fold, so focus scrolls it into view. Under html { scroll-behavior: smooth } (assets/life/ui.css:14)
+         that scroll landed on a later frame while the CSS-only tooltip (ui.css:59-60, workbench.css:164) was display:block at once at the
+         old position (CI run 41425017532), and this check waited for the scrollend. 2026-12-02: the shared makeContext scrolls at once, so
+         the focus scroll is over when focus() returns and that wait is gone. Whether the candidate started off screen stays in the report. */
+      const focusScroll = await book.evaluate(el => { const rect = el.getBoundingClientRect(); return { offscreen: rect.top < 0 || rect.bottom > innerHeight, start: scrollY }; });
+      await book.focus();
       const tooltip = book.locator('.life-tooltip'); await tooltip.waitFor({ state: 'visible' });
       const tooltipBounds = await tooltip.evaluate(el => { const rect = el.getBoundingClientRect(), dock = document.querySelector('[data-haedo-navigation]').getBoundingClientRect(); return { viewportWidth: innerWidth, viewportHeight: innerHeight, documentWidth: document.documentElement.scrollWidth, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, overlapsDock: rect.left < dock.right && rect.right > dock.left && rect.top < dock.bottom && rect.bottom > dock.top, visible: getComputedStyle(el).display !== 'none' && rect.width > 0 }; });
       assert.equal(tooltipBounds.visible, true); assert(tooltipBounds.left >= 0 && tooltipBounds.right <= tooltipBounds.viewportWidth, 'Focused source tooltip escaped the 390px viewport'); assert(tooltipBounds.documentWidth <= tooltipBounds.viewportWidth, 'Focused source tooltip caused document overflow'); assert.equal(tooltipBounds.overlapsDock, false, 'Focused source tooltip overlaps the bottom navigation'); assert(tooltipBounds.top >= 0 && tooltipBounds.bottom <= tooltipBounds.viewportHeight, 'Focused source tooltip escaped viewport height'); report.focusedTooltip = { ...tooltipBounds, focusScroll };
