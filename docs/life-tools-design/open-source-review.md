@@ -409,6 +409,15 @@ SDK 2.117.2는 기본으로 Web Locks를 새로 설정하지 않는다. 공식 [
 
 SQL 담당의 시험 전용 도구는 **@electric-sql/pglite 0.5.8**, npm latest/게시 **2026-08-26 18:40:08 UTC**, **Apache-2.0**다. [공식 npm 정보](https://registry.npmjs.org/@electric-sql%2Fpglite), [공식 저장소](https://github.com/electric-sql/pglite), `/tmp/life-pglite-check/node_modules/@electric-sql/pglite/LICENSE` 실제 파일을 확인했다. SQL 담당은 임시 폴더 설치·audit 0·SQL/RLS 17개 통과를 보고했다. 앱 런타임·배포물에는 넣지 않으며 실제 Supabase 권한·설치 검사를 대체하지 않는다.
 
+**2026-12-02 갱신 — Supabase JS 2.119.2.** 위 2.117.2는 도입 시점 기록이다. 지금 동봉한 판은 [2.119.2](https://github.com/supabase/supabase-js/releases/tag/v2.119.2)(2026-11-19, MIT)다. 보안 권고가 있어서가 아니라 유지 갱신이다. 공식 npm registry tarball의 `dist.integrity`(sha512)와 shasum을 대조한 뒤 `package/dist/umd/supabase.js`를 그대로 옮겼다([출처·해시](../../vendor/supabase/README.md)). 묶인 auth-js·storage-js·postgrest-js·functions-js·realtime-js도 2.119.2이며, 두 판의 npm 소스를 받아 비교했다. 앱에 닿는 차이는 다음과 같다.
+
+- **auth-js 로그아웃 순서(2.119.0, PR #2786):** `signOut({ scope: 'local' })`이 로컬 세션을 먼저 지우고 `SIGNED_OUT`을 보낸 뒤에 서버 폐기 요청을 보낸다. 2.117.2는 서버 요청이 먼저였다. 위 문단의 "`/logout` 실패에도 로컬 세션을 제거"는 그대로다. 새로고침이 실패한 경우(오프라인·5xx)에도 이제 local 로그아웃은 세션을 지운다. 개인 화면의 `SIGNED_OUT` 처리기가 그 시점에 `login.html`로 보내서 폐기 요청 도중에 화면이 떠났고, `tests/life-sync-browser.cjs` 16건 중 4건이 실패했다(2.117.2는 16건 통과). `assets/platform-auth.js`가 내 로그아웃이 진행되는 동안에는 보내지 않도록 고쳤고, 실제 동봉 SDK로 그 순서를 확인하는 검사를 `tests/platform-auth.test.cjs`에 넣었다. 주간 점검 2·5회차는 이 변경을 `global` 범위만 보고 "해당 없음"으로 적었다.
+- **storage-js 키 검사(2.119.2, PR #2878):** 객체 요청 URL을 정규화하고 버킷 밖으로 나가는 키를 요청 전에 거절한다. 앱이 만드는 키 세 종류(블로그 사진, 자료 원본 조각, 네이버 사진)는 UUID·해시·고정 접두사와 `[A-Za-z0-9_-]`뿐이라 두 판의 요청 URL·폼 필드·순서가 같다. `download()`의 세 번째 인자(중단 신호)도 그대로 fetch에 간다. `remove()`는 키를 본문으로 보내며 그대로다. 앱은 `exists()`를 쓰지 않는다.
+- **기본 `X-Client-Info`(2.119.1, PR #2837):** `supabase-js/2.117.2; runtime=web`이 `supabase-js/2.119.2; platform=browser`로 바뀐다. 공용 인증 클라이언트는 `haedo-platform`으로 덮어 쓰므로 그대로다.
+- **그 밖:** postgrest-js는 fetch를 감싸는 자리가 바뀌었지만 시간 제한 → 인증 → 앱 fetch 순서는 같다. functions-js는 Blob 본문의 Content-Type만 바뀌었고 앱은 JSON 본문만 보낸다. realtime-js는 앱이 쓰지 않는다.
+
+확인일의 npm `latest`는 2.120.0(2026-11-30, `global.clientInfo` 추가와 SIWS 문구 수정)이고 이번에는 올리지 않았다. 실제 Supabase 프로젝트와 실제 Safari·iPad에서는 확인하지 않았다.
+
 ## 공용 인증 통합: 기존 모듈 재사용
 
 2026-10-03 같은 날 확인한 SDK 2.117.2와 idb 8.0.3을 유지했다. PR #17의 Google PKCE·플랫폼 화면·저장 코드와 Cloud 원문·발췌·CAS를 통합하며 새 프레임워크나 인증 라이브러리를 도입하지 않았다. 단일 SDK 경로와 공용 세션을 사용하고, 앞 절의 별도 `life_tools_sync_auth_v1:` 세션은 독립 어댑터 검증용에만 남는다. 제품 `life.html`에서는 공용 `HaedoAuth` SDK를 빌려 쓰며 신규 독립 세션을 만들지 않는다. 같은 버전의 배포 원본·라이선스·해시 고정을 재사용했다.

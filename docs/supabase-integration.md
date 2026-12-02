@@ -7,7 +7,7 @@
 ## 하나의 로그인과 계정별 자료
 
 - `index.html`은 공개 홈, `workspace.html`은 개인 공간이다. 연표는 `timeline.html`, 자료 모아보기는 `life.html`에서 연다.
-- Google OAuth·PKCE와 `HaedoAuth`의 공식 Supabase SDK **2.117.2**를 재사용한다. SDK는 `vendor/supabase/supabase.js` 한 개이며 추가 비밀번호 로그인이나 세션 복사를 두지 않는다.
+- Google OAuth·PKCE와 `HaedoAuth`의 공식 Supabase SDK **2.119.2**를 재사용한다. SDK는 `vendor/supabase/supabase.js` 한 개이며 추가 비밀번호 로그인이나 세션 복사를 두지 않는다.
 - 보호 페이지는 서버 `getUser()` 검증 후 연다. 로그인되지 않은 사용자의 `life.html` 복귀 경로를 허용하지만 외부 URL·임의 쿼리는 거절한다.
 - 계정 전환·로그아웃은 이전 화면과 입력창을 숨기고 요청·저장 핸들을 폐기한다. 같은 계정으로 다시 돌아오더라도 과거 인증·자료 응답이 적용되지 않도록 세대를 확인한다.
 - 플랫폼 저장 큐도 요청을 시작한 계정·세대를 고정한다. 파일 읽기나 응답 JSON 해석 중 계정이 바뀌면 이전 결과를 새 계정에 저장하지 않는다.

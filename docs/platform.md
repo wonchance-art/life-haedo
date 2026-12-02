@@ -33,7 +33,7 @@ GitHub 저장소 Actions secrets에 `HAEDO_SUPABASE_URL`, `HAEDO_SUPABASE_KEY`�
 
 저장소의 설정 파일은 빈 값이다. 연결되지 않았으면 로그인 화면은 준비 중으로 표시한다. 실제 제공자 설정과 계정별 RLS를 검증하기 전에는 기존 배포를 교체하지 않는다.
 
-브라우저 SDK는 로컬에 보관한 `@supabase/supabase-js` 2.117.2 UMD와 MIT 라이선스를 사용한다. 앱 패키지 설치는 필요 없다.
+브라우저 SDK는 로컬에 보관한 `@supabase/supabase-js` 2.119.2 UMD와 MIT 라이선스를 사용한다. 앱 패키지 설치는 필요 없다.
 
 ## 데이터 보존과 연결
 
