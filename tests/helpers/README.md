@@ -50,13 +50,19 @@ captures are browser evidence, not real mobile-device or OS file-save tests.
 
 `unified-home-browser.cjs` exports the context and readiness helpers that most browser suites use.
 
-- `makeContext(browser, server, device, seed, options)` scrolls at once by default (`instant-scroll.cjs`): the page's
-  `html{scroll-behavior:smooth}` no longer animates Playwright's own scroll-into-view or a focus scroll, so a click, tap or
-  check lands where it was aimed. Transitions, animations and HaedoMotion stay on.
-- `{ smoothScroll: true }` in `options` keeps the page's real smooth scrolling. Use it where the check is about that
-  scrolling: a position the app puts back while the page is still moving, the app's own scroll calls, a scroll in
-  progress. A context that scrolls at once cannot notice an app scroll that lost its `behavior: 'instant'`. The option is
-  taken out before the rest is passed to Playwright.
+- `makeContext(browser, server, device, seed, options)` gives the page as the app serves it, its smooth scrolling
+  included (`html{scroll-behavior:smooth}`).
+- `{ instantScroll: true }` in `options` makes the top document scroll at once (`instant-scroll.cjs`), so Playwright's
+  own scroll-into-view or a focus scroll is not an animation and a click, tap or check lands where it was aimed.
+  Transitions, animations and HaedoMotion stay on. The option is taken out before the rest is passed to Playwright.
+  - It is one suite's choice, never the default. A context that scrolls at once makes the app's own scrolls instant
+    too, so its checks cannot notice an app scroll that lost its `behavior: 'instant'`. Instant scrolling as the
+    default was tried and withdrawn on 2026-12-02 (`docs/design-review/ci-failures/2026-11-24-load-timeouts.md`).
+  - Three suites use it, each for all of its contexts as it did before: `notes-menu`, `publish-recovery`,
+    `integrated-release`.
+  - Before another suite asks for it: reproduce the missed click in that suite, then take `behavior: 'instant'` out of
+    the app lines its assertions pass through (one line at a time) and see that the suite still fails with the option
+    on. If it stops failing, the suite needs the page's real scrolling; fix the click in the suite instead.
 - `ready(page)` and `shellReady(page)` wait as before. When one fails, the same error carries a paragraph
   `Startup state when ready() failed after …ms:` (`startup-state.cjs`): the address without query values, the app's own
   startup notice `#lifeStartup` and its earlier changes, which part of the condition was missing, `readyState` and the

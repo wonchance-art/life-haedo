@@ -32,12 +32,7 @@ const skewed = minutes => `(() => { const Real = Date, offset = ${minutes} * 600
   class Skewed extends Real { constructor(...args) { if (args.length) super(...args); else super(Real.now() + offset); } static now() { return Real.now() + offset; } }
   globalThis.Date = Skewed; })();`;
 async function device(browser, server, name, { viewport = { width: 1280, height: 900 }, init = null } = {}) {
-  // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-  // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-  // (2026-12-02) 'scroll stays' failed (7 !== 14, M2: a clean open editor takes the other device's version) in one run
-  // of four, the one on a busy machine (1-minute load 9); three quiet runs passed. The evidence is weak, so the suite
-  // keeps what it had on main rather than lose a guard that sometimes holds.
-  const context = await makeContext(browser, server, name, accounts.a, { viewport, smoothScroll: true });
+  const context = await makeContext(browser, server, name, accounts.a, { viewport });
   if (init) await context.addInitScript(init);
   context.on('page', page => {
     page.setDefaultTimeout(20000);

@@ -60,11 +60,7 @@ async function main() {
     for (const [name, pass, detail] of [['no horizontal overflow', !metrics.horizontalOverflow], ['44px controls', !metrics.smallTargets.length, metrics.smallTargets], ['16px inputs', !metrics.smallInputs.length, metrics.smallInputs], ['named controls', !metrics.unnamed.length, metrics.unnamed], ['text contrast', !metrics.contrastFailures.length, metrics.contrastFailures]]) verify(`${size.width} ${scene}: ${name}`, pass, detail);
   }
   for (const size of [{ width: 1440, height: 1000 }, { width: 820, height: 1000 }, { width: 390, height: 844 }]) {
-    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-    // 7 of its 201 checks at the three widths.
-    const server = new FakeCloud(), context = await makeContext(browser, server, `quality-${size.width}`, accounts.a, { viewport: size, hasTouch: size.width < 1440, smoothScroll: true }), page = await context.newPage();
+    const server = new FakeCloud(), context = await makeContext(browser, server, `quality-${size.width}`, accounts.a, { viewport: size, hasTouch: size.width < 1440 }), page = await context.newPage();
     page.setDefaultTimeout(12000); observe(page, report, String(size.width));
     await context.route('**/*', route => { const u = new URL(route.request().url()); if ([new URL(base).origin, cloud].includes(u.origin)) return route.fallback(); report.external.push({ origin: u.origin, path: u.pathname }); return route.abort('blockedbyclient'); });
     const activate = async locator => size.width < 1440 ? locator.tap() : locator.click();

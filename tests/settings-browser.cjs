@@ -85,11 +85,7 @@ async function main() {
   report.browser = browser.version();
   async function check(name, run, width = 1440) {
     const server = new FakeCloud();
-    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-    // 'selected item is brought to the top' (item moves and hash entry).
-    const context = await makeContext(browser, server, 'settings-' + report.checks.length, accounts.a, { viewport: { width, height: width === 390 ? 844 : width === 820 ? 1180 : 960 }, hasTouch: width <= 820, smoothScroll: true });
+    const context = await makeContext(browser, server, 'settings-' + report.checks.length, accounts.a, { viewport: { width, height: width === 390 ? 844 : width === 820 ? 1180 : 960 }, hasTouch: width <= 820 });
     const page = await context.newPage(); observe(page, report, name); page.setDefaultTimeout(12000);
     try { await page.goto(base + '/index.html'); await ready(page); await run({ page, context, server }); assert.equal(server.writes().length, 0, 'settings never write to the server'); report.checks.push({ name, pass: true }); console.log('PASS ' + name); }
     catch (error) { report.checks.push({ name, pass: false, error: error.stack }); console.error('FAIL ' + name + '\n' + error.stack); await page.screenshot({ path: path.join(out, 'failure-' + report.checks.length + '.png'), fullPage: true }).catch(() => {}); }

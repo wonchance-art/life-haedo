@@ -7,11 +7,7 @@ const R = require('./helpers/records-reader.cjs');
 const { awaitCondition } = require('./helpers/await-condition.cjs');
 const { openAccount } = require('./life-sync-browser.cjs');
 const { assert, frames, settle } = R;
-// smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-// once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-// (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-// m2 'a reload while reading returns to the same material, version and line' (the same paragraph: 113 → 12).
-const S = R.suite('records-reader-small', 'Local Chromium, synthetic Auth, anonymous records. Small reader defects m1–m6.', { smoothScroll: true });
+const S = R.suite('records-reader-small', 'Local Chromium, synthetic Auth, anonymous records. Small reader defects m1–m6.');
 const only = process.argv.slice(2);
 const group = (name, run) => only.length && !only.includes(name) ? Promise.resolve() : run();
 const original = '첫 문단입니다.\n\n둘째 문단입니다.';

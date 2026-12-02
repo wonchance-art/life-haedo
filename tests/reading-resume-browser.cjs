@@ -138,11 +138,7 @@ async function main() {
   async function check(name, action, size = { width: 820, height: 1000 }) {
     if (process.env.RESUME_TEST_MATCH && !new RegExp(process.env.RESUME_TEST_MATCH).test(name)) return;
     const server = new FakeCloud(), device = 'reading-resume-' + report.checks.length;
-    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-    // 'Durable UTF16 position must be visible after explicit resume' and five more checks of the reading position.
-    const context = await makeContext(browser, server, device, accounts.a, { viewport: size, hasTouch: size.width <= 820, smoothScroll: true });
+    const context = await makeContext(browser, server, device, accounts.a, { viewport: size, hasTouch: size.width <= 820 });
     const page = await context.newPage(); page.setDefaultTimeout(12000); observe(page, report, name);
     await context.route('**/*', route => { const u = new URL(route.request().url()); if ([new URL(base).origin, cloud].includes(u.origin)) return route.fallback(); report.external.push({ origin: u.origin, path: u.pathname }); return route.abort('blockedbyclient'); });
     try { await action({ page, context, server, device, size }); assert.equal(server.writes().length, 0, 'Local reading position must never opt into remote writes'); report.checks.push({ name, pass: true }); console.log('PASS ' + name); }

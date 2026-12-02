@@ -131,11 +131,7 @@ async function main() {
       args: ['--no-sandbox'], ignoreDefaultArgs: ['--disable-back-forward-cache'] });
     report.browser = browser.version();
     const fake = new FakeCloud();
-    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-    // 'Native return must preserve scroll position'.
-    context = await makeContext(browser, fake, 'travel-native-history', accounts.a, { viewport: { width: 1440, height: 1000 }, smoothScroll: true });
+    context = await makeContext(browser, fake, 'travel-native-history', accounts.a, { viewport: { width: 1440, height: 1000 } });
     await context.addInitScript(installHistoryObserver, { drift: controlledDrift });
     await context.route(cloud + '/auth/v1/user', route => {
       if (route.request().method() !== 'OPTIONS') report.authUserReads++;

@@ -17,11 +17,7 @@
 'use strict';
 const R = require('./helpers/records-reader.cjs');
 const { assert, frames, settle } = R;
-// smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
-// once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
-// (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
-// 13 checks of the reading line (A, B, C, D and the excerpt panel), e.g. 'wanted 282.9, is 20079.2'.
-const S = R.suite('reader-position-resize', 'Local Chromium, synthetic Auth, anonymous records. Reading line across reading-column width changes.', { smoothScroll: true });
+const S = R.suite('reader-position-resize', 'Local Chromium, synthetic Auth, anonymous records. Reading line across reading-column width changes.');
 const paragraphs = (tag, count) => Array.from({ length: count }, (_, index) => `${tag}-${index + 1}번째 문단. 저녁마다 조금씩 읽어 나간 긴 글의 한 대목이다. 창밖이 어두워질 때까지 읽었고 다음 날에도 이어서 읽었다.`).join('\n\n');
 const worst = { raw: 0, formatted: 0 };
 
