@@ -57,7 +57,11 @@ async function main(){
   const report={scope:'Real app/SDK/IDB with synthetic Auth/sources; no production requests, real account or Apple hardware',checks:[],geometry:[],screenshots:[],consoleErrors:[],pageErrors:[],external:[],expectedErrors:0,cssHash:hash(css),testHash:hash(test),mutation:mutant?{sha256:hash(mutant),isolatedBrowserRoute:true}:null};
   const browser=await playwright().chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});report.browser=browser.version();
   try{for(const width of widths){
-    const server=new FakeCloud(),context=await makeContext(browser,server,'source-compose-'+width,accounts.a,{viewport:{width,height:1000}});
+    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
+    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
+    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
+    // the 320px journey stops at its wheel step (scrollY >= 1890 never comes).
+    const server=new FakeCloud(),context=await makeContext(browser,server,'source-compose-'+width,accounts.a,{viewport:{width,height:1000},smoothScroll:true});
     await context.route('**/*',route=>{const u=new URL(route.request().url());if([new URL(base).origin,cloud].includes(u.origin))return route.fallback();report.external.push(u.origin+u.pathname);return route.abort('blockedbyclient');});
     if(mutant)await context.route(base+'/assets/life/ui.css',route=>route.fulfill({contentType:'text/css',body:mutant}));
     const page=await context.newPage();page.setDefaultTimeout(12000);observe(page,report,String(width));

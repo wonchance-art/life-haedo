@@ -4,6 +4,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { playwright, ready, settle, makeContext } = require('../unified-home-browser.cjs');
+const { withStartupState } = require('./startup-state.cjs');
 const { FakeCloud, accounts, base, cloud } = require('../life-sync-browser.cjs');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function chromium() {
@@ -37,7 +38,8 @@ async function session(browser, problems, name, { viewport = { width: 1440, heig
   const page = await newPage(context, problems, name, pageOptions);
   return { context, page, server };
 }
-async function home(page) { await page.goto(base + '/index.html'); await ready(page); await settle(page); await page.locator('#homeComposition[aria-busy="false"]').waitFor(); }
+// The navigation is unchanged; a failure also says where the page's startup stood (helpers/startup-state.cjs).
+async function home(page) { await withStartupState(page, 'goto', () => page.goto(base + '/index.html')); await ready(page); await settle(page); await page.locator('#homeComposition[aria-busy="false"]').waitFor(); }
 async function writer(page) { await page.locator('[data-haedo-compose]:visible').first().click(); await page.locator('#photoTitle').waitFor(); await page.locator('.ql-editor').waitFor(); }
 const records = page => page.evaluate(async () => {
   const s = HaedoLife.Shell.storage, w = await s.getActive(), rows = await s.listPhotoPosts(w);

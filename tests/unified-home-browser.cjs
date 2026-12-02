@@ -6,6 +6,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { openRecordsMenu } = require('./helpers/feature-menus.cjs');
+const { instantScroll } = require('./helpers/instant-scroll.cjs');
+const { withStartupState, startupTrail } = require('./helpers/startup-state.cjs');
 const { FakeCloud, platformContext, accounts, cloud, base, openManagement, openAccount, openBackupCenter } = require('./life-sync-browser.cjs');
 function playwright() {
   for (const name of [process.env.PW_MODULE_PATH, 'playwright', 'playwright-core', '/opt/codex/cua_node/lib/node_modules/playwright'].filter(Boolean)) {
@@ -14,11 +16,18 @@ function playwright() {
   throw new Error('Set PW_MODULE_PATH to the installed Playwright module.');
 }
 const settle = page => page.waitForFunction(() => !document.querySelector('.life-app[aria-busy="true"]'));
+// The waits and their time limits are what they were. When one fails, the error also says where the app's startup
+// stood (helpers/startup-state.cjs): the #lifeStartup notice and its earlier changes, which half of the condition was
+// missing, readyState, scripts and the address without query values.
 async function ready(page) {
-  await page.waitForFunction(() => globalThis.HaedoLife?.Shell?.storage && !document.querySelector('#lifeApp').hidden);
-  await page.evaluate(() => HaedoLife.Shell.ready);
+  await withStartupState(page, 'ready()', async () => {
+    await page.waitForFunction(() => globalThis.HaedoLife?.Shell?.storage && !document.querySelector('#lifeApp').hidden);
+    await page.evaluate(() => HaedoLife.Shell.ready);
+  });
 }
-async function shellReady(page) { await page.waitForFunction(() => globalThis.HaedoLife?.Shell); await page.evaluate(() => HaedoLife.Shell.ready); }
+async function shellReady(page) {
+  await withStartupState(page, 'shellReady()', async () => { await page.waitForFunction(() => globalThis.HaedoLife?.Shell); await page.evaluate(() => HaedoLife.Shell.ready); });
+}
 // The main area at rest: a screen's enter motion (HaedoMotion, a 160–260ms translate that starts once the screen is
 // drawn) has ended, so a caller measures boxes where they come to rest. It waits two frames (the motion starts after
 // the draw) and then for the finite animations of #lifeMain only, never for a read (aria-busy): checks of late
@@ -94,8 +103,16 @@ async function logoutToPublicHome(page) {
   assert.equal(new URL(page.url()).pathname, '/index.html');
 }
 
+// smoothScroll (not a Playwright option): by default every context scrolls at once (helpers/instant-scroll.cjs), so a
+// click, tap or check never lands on a page that Playwright's own scroll-into-view or a focus is still moving
+// (html{scroll-behavior:smooth} in assets/life/ui.css; 2026-11-24 load-timeouts record, section 3). Pass
+// { smoothScroll: true } where the check is about the page's real smooth scrolling: what the app does while a scroll
+// is still moving, or that the app's own scroll calls and position restores hold under it.
 async function makeContext(browser, server, device, seed = accounts.a, options = {}) {
-  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, viewport: { width: 820, height: 1000 }, ...options });
+  const { smoothScroll = false, ...contextOptions } = options;
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, viewport: { width: 820, height: 1000 }, ...contextOptions });
+  if (!smoothScroll) await instantScroll(context);
+  await startupTrail(context);
   await platformContext(context, server, device, seed);
   // Existing goal/habit/workspace screens read their own platform tables.
   // Return empty anonymous collections; writes still fail the FakeCloud contract.

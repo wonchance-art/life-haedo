@@ -41,7 +41,10 @@ async function main() {
     });
   }
   async function context(name, account) {
-    const value = await makeContext(browser, server, name, account, { viewport: { width: 1440, height: 1000 } }); contexts.push(value);
+    // smoothScroll: this suite runs only with the PostgreSQL container (CI), so the 2026-12-02 sweep that sorted the
+    // suites by an app without its instant scrolls could not run it. It keeps what it had on main: the page's real
+    // smooth scrolling (makeContext in unified-home-browser.cjs scrolls at once by default).
+    const value = await makeContext(browser, server, name, account, { viewport: { width: 1440, height: 1000 }, smoothScroll: true }); contexts.push(value);
     await value.route('**/*', async route => {
       const request = route.request(), u = new URL(request.url());
       if ([new URL(base).origin, cloud].includes(u.origin)) return route.fallback();
