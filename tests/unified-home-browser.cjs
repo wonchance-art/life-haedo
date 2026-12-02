@@ -6,6 +6,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { openRecordsMenu } = require('./helpers/feature-menus.cjs');
+const { instantScroll } = require('./helpers/instant-scroll.cjs');
 const { withStartupState, startupTrail } = require('./helpers/startup-state.cjs');
 const { FakeCloud, platformContext, accounts, cloud, base, openManagement, openAccount, openBackupCenter } = require('./life-sync-browser.cjs');
 function playwright() {
@@ -102,8 +103,15 @@ async function logoutToPublicHome(page) {
   assert.equal(new URL(page.url()).pathname, '/index.html');
 }
 
+// smoothScroll (not a Playwright option): by default every context scrolls at once (helpers/instant-scroll.cjs), so a
+// click, tap or check never lands on a page that Playwright's own scroll-into-view or a focus is still moving
+// (html{scroll-behavior:smooth} in assets/life/ui.css; 2026-11-24 load-timeouts record, section 3). Pass
+// { smoothScroll: true } where the check is about the page's real smooth scrolling: what the app does while a scroll
+// is still moving, or that the app's own scroll calls and position restores hold under it.
 async function makeContext(browser, server, device, seed = accounts.a, options = {}) {
-  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, viewport: { width: 820, height: 1000 }, ...options });
+  const { smoothScroll = false, ...contextOptions } = options;
+  const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, viewport: { width: 820, height: 1000 }, ...contextOptions });
+  if (!smoothScroll) await instantScroll(context);
   await startupTrail(context);
   await platformContext(context, server, device, seed);
   // Existing goal/habit/workspace screens read their own platform tables.
