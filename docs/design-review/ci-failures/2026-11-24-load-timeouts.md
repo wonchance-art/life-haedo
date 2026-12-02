@@ -130,9 +130,10 @@
 - 1–3절의 수치는 이 공유 컨테이너 한 대의 측정이다. GitHub Actions 러너의 수치는 아니다.
 - 원래 실패 순간의 부하 구성(다른 세션의 Docker·PostgreSQL 등)은 다시 만들지 못했다. 부하 실험은 브라우저 검사와 바쁜 반복으로 대신했다.
 
-## 후속(2026-12-02): 공용 도우미의 진단 문구와 즉시 스크롤
+## 후속(2026-12-02): 공용 도우미의 진단 문구, 그리고 철회한 즉시 스크롤 기본값
 
-- 범위: 검사 도우미와 검사 파일, 이 문서. 앱 코드(`assets/`, `*.html`, `sw.js`)는 바꾸지 않았다. 대기 조건과 제한시간도 그대로다.
+- 결과: 진단 문구는 들어갔다. 공용 `makeContext`의 즉시 스크롤 기본값은 시도했다가 같은 날 철회했다. 즉시 스크롤은 검사가 고르는 선택(`{ instantScroll: true }`)으로만 남는다.
+- 범위: 검사 도우미, 검사 파일 세 개, 이 문서. 앱 코드(`assets/`, `*.html`, `sw.js`)는 바꾸지 않았다. 대기 조건과 제한시간도 그대로다.
 - 위 "남은 일"의 두 미해결 실패(`unified-home` `ready()` 15초, `account-library` 멈춤)는 여전히 재현되지 않았다. 이번 변경은 원인을 고치지 않는다. 다음에 나오면 멈춘 단계가 오류에 남는다.
 
 ### 공용 도우미가 지금 하는 일
@@ -140,9 +141,9 @@
 - `ready(page)`·`shellReady(page)`(`tests/unified-home-browser.cjs`)는 기다리는 조건과 제한시간이 그대로다. 실패했을 때만 `tests/helpers/startup-state.cjs`가 같은 오류 객체의 `message`와 `stack`에 한 단락을 덧붙인다.
   - 원래 오류의 종류·이름·첫 줄은 그대로다(`TimeoutError`, `page.waitForFunction: Timeout 15000ms exceeded.`).
   - 통과한 대기에서는 페이지를 읽지 않는다. 진단 읽기는 `page.evaluate` 한 번이고 2초로 제한한다. 페이지가 답하지 않으면 그 사실을 적고 원래 오류를 던진다.
-- 공용 `makeContext`는 두 가지를 더 한다.
-  - `#lifeStartup`의 변화를 시각과 함께 적어 두는 초기 스크립트를 넣는다(문서에 심볼로 보관, 전역 이름 없음, 최대 24건).
-  - 기존 `instantScroll(context)`를 기본으로 적용한다(3절의 원인을 한 곳에서 막는다). `{ smoothScroll: true }`를 주면 페이지의 실제 부드러운 스크롤을 유지한다.
+- 공용 `makeContext`는 기준 커밋과 같은 맥락을 만든다(페이지의 부드러운 스크롤 그대로). 더한 것은 둘이다.
+  - `#lifeStartup`의 변화를 시각과 함께 적어 두는 초기 스크립트(문서에 심볼로 보관, 전역 이름 없음, 최대 24건, 맨 위 문서만).
+  - `{ instantScroll: true }` 선택. 줄 때만 `tests/helpers/instant-scroll.cjs`를 넣는다. 지금 쓰는 검사는 `notes-menu`, `publish-recovery`, `integrated-release` 셋이고, 셋 다 기준 커밋에서 모든 맥락이 이미 즉시였다.
 - 공용 진입 도우미 두 곳(`helpers/records-reader.cjs`의 `suite.open`·`list`, `helpers/writing-input.cjs`의 `home`)은 `page.goto` 실패에도 같은 단락을 붙인다. 검사가 직접 부르는 `page.goto`는 그대로다(1절의 세 실패가 난 `notes-menu`·`home-entry`·`settings`가 여기에 든다).
 
 ### 새 오류 문구 읽는 법
@@ -173,273 +174,277 @@ page.waitForFunction: Timeout 15000ms exceeded.
   - `ready()`·`shellReady()`의 대기에서 멈춰 제한시간에 걸리면 위 단락이 붙는다.
   - `ready()` 안의 `page.evaluate(() => HaedoLife.Shell.ready)`에는 제한시간이 없다. 여기서 멈추면 오류가 나지 않아 문구도 남지 않는다. 제한을 새로 넣는 일은 대기를 바꾸는 것이라 이번 범위에서 뺐다.
 
-### 즉시 스크롤을 공용으로 옮기며 확인한 것
+### 즉시 스크롤 기본값: 시도와 철회
 
-- 방식이 바뀌었다. `instant-scroll.cjs`는 `<html>`의 `style` 속성 대신 만든 스타일시트(`document.adoptedStyleSheets`)로 `html{scroll-behavior:auto!important}`를 넣고, 맨 위 문서에만 적용한다.
+- 시도: 3절의 누름 경합을 한 곳에서 막으려고 공용 `makeContext`가 기본으로 즉시 스크롤을 쓰게 하고, 같은 원인을 검사마다 막던 우회 7곳(`instantScroll` 호출 2, 인라인 사본 1, `clickAtRest`, 멎기 대기 2, `scrollend` 대기)을 걷어 냈다.
+- 문제: 즉시 스크롤은 앱이 부르는 스크롤까지 즉시로 만든다. 그 맥락의 검사는 앱의 `behavior: 'instant'`가 빠져도 알아채지 못한다. 그래서 변이로 "앱의 즉시 스크롤을 지키는 검사"를 갈라 그 검사들만 부드러운 스크롤을 유지하게 했다.
+- 가르기가 두 번 틀렸다.
+  - 1차 검수 MAJOR-1: `blog-user-journeys`가 빠졌다. `home.js`의 기준 줄(`row.scrollIntoView({ block: 'start', behavior: 'instant' })`) 한 줄을 지키는 단언이 위치를 한 번만 읽어, 부하 6에서 돌린 변이 실행이 통과했다.
+  - 재검수 MAJOR-2: `book-manuscript-layout`의 `BOOK_MANUSCRIPT_LAYOUT_MOTION=no-preference` 단계가 빠졌다. `workbench-ui.js:2185`·`:2653` 두 줄을 지키는데(`Auto height input must not jump the page`), 실행 목록에 이 검사가 없었다.
+  - 재검수 MINOR-3: 실행 목록을 만든 스크립트가 여러 줄 `run: |` 단계와 `path.join(…)`·`root + '/tests/…'`로 도우미를 불러오는 검사를 읽지 못해, 공용 `makeContext`를 쓰는 등록 검사 7개(8실행)가 "전체"에서 빠져 있었다: `management-clarity`, `life-management`, `life-news`, `purpose-workflow`, `startup-performance`, `reflection-to-outline`, `book-manuscript-layout`(2).
+- 철회(총괄 결정): 수정 회차마다 새 무력화 경로가 나왔으므로 무력화 경로가 없던 마지막 판(기준 동작)으로 되돌렸다(`AGENTS.md` 2026-11-16 규칙). 변이로 기본값 변경을 지키는 방식은 증명이 되지 못했다. 이유는 셋이다.
+  - 한 번 읽는 단언은 부하에 따라 변이를 놓친다.
+  - 실행 목록이 모집단 전체라는 보장이 없었다.
+  - 변이 실행이 Chrome 158뿐이었다(CI는 Chromium 153).
+- 지금 상태:
+  - `makeContext` 기본은 기준과 같다. `smoothScroll` 옵션은 없다.
+  - `{ instantScroll: true }`는 기준 커밋 `219cece`에서 모든 맥락이 이미 즉시였던 세 검사만 쓴다. `notes-menu`·`publish-recovery`는 자체 `instantScroll(context)` 호출이, `integrated-release`는 같은 초기 스크립트의 인라인 사본이 `makeContext` 호출 한 곳의 모든 맥락에 걸려 있었다.
+  - 나머지 검사 파일은 기준 커밋과 바이트 단위로 같다. 걷어 냈던 `clickAtRest`, 멎기 대기, `scrollend` 대기도 그대로 돌아왔다.
+- 남긴 것: `instant-scroll.cjs`의 방식 변경. `<html>`의 `style` 속성 대신 만든 스타일시트(`document.adoptedStyleSheets`)를 쓰고 맨 위 문서에만 적용한다. 시도 중에 `style` 속성 방식의 결함이 드러났다.
   - `style` 속성은 문서의 HTML을 바꾼다. 모든 검사에 적용하자 `book-edition`이 실패했다(생성한 인쇄 문서를 맨 위 문서로 열어 원본과 글자 단위로 비교한다).
-  - 프레임에서 `DOMContentLoaded`를 기다리던 수신기는 샌드박스 프레임(책 인쇄 미리보기)에서 "차단된 스크립트" 콘솔 오류가 됐다. `book-print`·`book-workshop`·`book-completion`·`book-restore-entry`가 이 오류로 실패했다.
+  - 프레임에서 `DOMContentLoaded`를 기다리던 수신기는 샌드박스 프레임(책 인쇄 미리보기)에서 "차단된 스크립트" 콘솔 오류가 됐다(`book-print`·`book-workshop`·`book-completion`·`book-restore-entry`).
   - 만든 스타일시트는 문서가 생길 때 바로 들어가 수신기가 필요 없고, CSP `style-src 'self'` 공개 화면(blog·share·cover·series)에서도 적용된다(계산된 값 `auto`, 콘솔 오류 0).
   - opener가 있는 `window.open` 팝업에는 적용되지 않는다(Chromium이 처음의 `about:blank` Window를 다시 써서 초기 스크립트가 한 번만 돈다). 이전 방식도 같았다.
-- 즉시 스크롤은 앱이 부르는 스크롤까지 즉시로 만든다. 그래서 앱의 `behavior: 'instant'`가 빠져도 즉시 스크롤 맥락의 검사는 알아채지 못한다. 이 손실이 어디서 나는지 변이로 갈랐다.
-  - 변이: 임시 사본에서 `assets/life`의 `behavior: 'instant'`가 든 72줄을 `'auto'`로 바꾸고 `history.scrollRestoration`을 항상 `auto`로 두었다.
-  - 판정 조건: 변이 + 부드러운 스크롤에서 종료 코드 1이고, 무변이 + 부드러운 스크롤에서 0이면 `{ smoothScroll: true }`로 유지한다.
-  - 1차: 기준 커밋의 검사 파일(부드러운 스크롤 그대로)로 194개 실행. 다른 세션의 검사와 겹쳐 1분 부하가 6–13이었다.
-  - 2차(독립 검수 뒤 전수 재확인): 이 브랜치의 검사 파일을 모든 맥락이 부드러운 스크롤이 되게 한 사본으로 194개 실행. 브라우저 검사는 동시에 두 개, 1분 부하 2–10.
-- 두 번의 결과가 갈린 검사가 둘이다. 한 번 읽는 단언은 부하에 따라 변이를 놓친다.
-  - `blog-user-journeys`: 1차(부하 6)에서 통과해 목록에서 빠졌다(검수 MAJOR-1). `home.js`의 기준 줄 한 줄만 뺀 사본에서 부드러운 스크롤이면 실패한다(검수 3/3, 유지로 고친 뒤 2/2). 유지 목록에 넣었다.
-  - `blog-editor-sync`: 1차(부하 9)에서 `scroll stays 7 !== 14`로 실패했고 2차의 낮은 부하 3회는 통과했다. 근거가 약하지만 기준 동작을 유지한다.
+  - 세 검사 가운데 이 컨테이너에서 돌릴 수 있는 것은 `notes-menu`뿐이다. `publish-recovery`·`integrated-release`는 Docker 전용이라 새 방식으로 돌려 보지 못했다.
 
-| 처리 | 실행 수 | 검사 |
-| --- | --- | --- |
-| 검사 전체가 부드러운 스크롤 유지 | 16 (검사 15개) | `blog-editor-sync`, `blog-user-journeys`, `news-card-feed`, `news-wide-search`, `obsidian-link-integration`, `reader-markdown-excerpt`, `reader-position-resize`, `reading-resume`, `reading-writing-quality`, `records-reader-small`, `records-split-resize`, `search-quality`, `settings`, `source-reader-compose`, `travel-writing-history`(설정 두 가지) |
-| 일부만 유지 | 2 | `subview-navigation`의 `history:` 검사들, `writing-minor`의 다른 탭을 따라가는 읽기 장면 |
-| 기본값(즉시) | 173 | 변이 + 부드러운 스크롤에서 종료 코드 0인 171개와 `notes-menu`, `life-rediscovery`. 따로 적을 것은 아래 네 개다 |
-| ├ `notes-menu` | (1) | 변이에서 실패한 두 건은 `scrollRestoration === 'manual'` 직접 단언이고, 이 단언은 즉시 스크롤에서도 같은 변이를 잡는다. 위치 단언이 `behavior` 변이를 잡는지는 실행마다 엇갈려 판별하지 못했다(내 실행 1회와 검수의 전체 변이 1회는 통과, 검수의 `ui.js:2773` 한 줄 변이는 2회 중 1회 실패). 기준 커밋에서도 이 검사는 자체 호출로 즉시였으므로 이번 변경으로 달라진 것은 없다 |
-| ├ `life-rediscovery` | (1) | 기준 모사가 아님. 이 브랜치가 뺀 `scrollend` 대기 없이 부드러운 스크롤로 돌리면 무변이에서도 3회 중 1회, 변이에서는 4/4 실패한다(`Focused source tooltip escaped viewport height`). 대기가 있는 기준 검사 파일은 변이에서 3/3 통과한다. 변이를 지키던 검사가 아니다 |
-| ├ `reading-quality` | (1) | 기준 모사가 아님. 이 브랜치가 뺀 스크롤 멎기 대기 없이 부드러운 스크롤로 돌리면 무변이에서 2/2 실패한다(`the passage was on the reading line…` `onLine false`). 변이에서는 통과한다. 대기가 있는 기준 검사 파일은 변이에서 3/3 통과한다. 변이를 지키던 검사가 아니다 |
-| └ `core-experience` | (1) | 대기를 뺀 검사지만 부드러운 스크롤 사본에서 변이·무변이 모두 통과했고, 기준 검사 파일도 변이에서 2/2 통과한다 |
-| 영향 없음 | 2 | `nine-public-reader`·`blog-series-reader`는 변이에서 실패하지만 공용 `makeContext`를 쓰지 않는다 |
-| 판정 불가 | 1 | `blog-release`는 얕은 복제에 옛 커밋이 없어 브라우저 실행 전에 끝난다. 공용 `makeContext`를 쓰지 않는다 |
-| Docker 전용: 유지 | 13 | `account-blog-continuity`, `account-wide-home`, `blog-completion`, `blog-publish-pending`, `blog-series-public`, `material-continuity`, `material-continuity-visual`, `material-deleted-marker-sync`, `material-writing`, `nine-public`, `post-markdown-publish`, `public-cover`, `public-cover-visual`. 이 컨테이너에서 돌릴 수 없어 변이로 가르지 못했다. 기준 동작(부드러운 스크롤)을 유지한다 |
-| Docker 전용: 즉시(기준과 같음) | 2 | `publish-recovery`·`integrated-release`. 기준 커밋에서도 `device()`가 만드는 모든 맥락에 즉시 스크롤을 넣었고 다른 맥락은 없다. 기본값이 같은 범위를 즉시로 두므로 넓어지는 맥락이 없다. 방식(스타일시트, 맨 위 문서만)은 바뀌었고 이 두 검사에서는 돌려 보지 못했다 |
-| Docker 전용: 맥락 없음 | 3 | `blog-series-backend`, `nine-public-backend`, `material-continuity-backend`(`makeContext` 호출이 없다) |
+### 스크롤 때문에 누름이 빗나가는 실패가 다시 나오면
+
+1. 그 검사에서 원인을 재현한다(3절처럼 누름 대상과 그 순간의 scroll 이벤트를 기록한다). 재현되지 않으면 실패 로그를 보존하고 미해결로 적는다.
+2. 그 검사의 단언이 앱의 스크롤 동작에 기대지 않는지 확인한다. 단언이 지나는 앱 줄에서 `behavior: 'instant'`를 한 줄씩 뺀 사본으로, `{ instantScroll: true }`를 준 검사가 여전히 실패하는지 본다. 한 번 읽는 위치 단언이 있으면 낮은 부하와 높은 부하에서 여러 번 돌린다.
+3. 기대지 않을 때만 그 검사(가능하면 그 맥락)에 `{ instantScroll: true }`를 주고 근거를 주석으로 남긴다. 기댄다면 즉시 스크롤 대신 그 누름만 고친다(멎은 뒤 누르기 등, 단언과 제한시간은 그대로).
+4. 공용 기본값은 바꾸지 않는다.
+
+### 어느 검사가 앱의 스크롤 동작을 지키는가(변이 자료)
+
+기본값 시도 때 모은 자료다. 정책 근거로는 쓰지 못했지만 "이 검사가 실패하면 앱의 스크롤 동작이 바뀐 것일 수 있다"를 알려 준다.
+
+- 변이: 임시 사본에서 `assets/life`의 `behavior: 'instant'`가 든 72줄을 `'auto'`로 바꾸고 `history.scrollRestoration`을 항상 `auto`로 두었다.
+- 실행은 두 번이다. 1차는 기준 커밋의 검사 파일로 194개 실행(다른 세션과 겹쳐 1분 부하 6–13). 2차는 당시 브랜치의 검사 파일을 모든 맥락이 부드러운 스크롤이 되게 한 사본으로 같은 194개 실행(동시 두 개, 부하 2–10). 아래 목록은 2차의 종료 코드다.
+- 2차의 검사 파일은 우회를 걷어 낸 당시 판이다. `life-rediscovery`·`reading-quality`는 뺀 대기 때문에 기준 모사가 아니었고, 대기가 있는 기준 검사 파일로 따로 돌렸다(비고).
+- 목록에서 빠졌던 8개 실행은 독립 검수자가 같은 변이로 돌린 결과를 옮겼다(`실행` 열의 `검수자`).
+- 변이에서 실패한 검사(앱의 스크롤 동작을 지키는 검사):
+  - 검사 전체: `blog-user-journeys`, `book-manuscript-layout`(`no-preference` 단계), `news-card-feed`, `news-wide-search`, `obsidian-link-integration`, `reader-markdown-excerpt`, `reader-position-resize`, `reading-resume`, `reading-writing-quality`, `records-reader-small`, `records-split-resize`, `search-quality`, `settings`, `source-reader-compose`, `travel-writing-history`.
+  - 일부: `subview-navigation`의 `history:` 검사 세 건, `writing-minor`의 `read-view-follows-another-tab` 장면, `notes-menu`의 `scrollRestoration` 직접 단언 두 건.
+  - 공용 `makeContext`를 쓰지 않는 검사: `nine-public-reader`, `blog-series-reader`.
+  - 판별하지 못한 것: `blog-editor-sync`. 통과 3회(부하 2.0·2.0·8.0), 실패 1회(부하 9.4, `scroll stays 7 !== 14`). 변이 탐지인지 부하 흔들림인지 판별하지 못했다.
+- 독립 검수의 한 줄 변이에서 `ui.js:2341`(`holdPosition`), `ui.js:2773`(`restoreOriginView`), `ui.js:4036`은 어느 검사도 잡지 못했다(돌린 범위에서). 72줄을 줄마다 어느 검사가 지키는지는 조사하지 않았다.
 
 <details>
-<summary>2차 전수 확인 원본 목록(194개 실행, 종료 코드)</summary>
+<summary>변이 실행 원본 목록(202개 실행, 종료 코드)</summary>
 
-- 변이 + 부드러운 스크롤: 위 변이 사본에서 이 브랜치의 검사 파일을 모든 맥락 부드러운 스크롤로 돌린 종료 코드. 여러 번 돌린 것은 `·`로 잇는다.
-- 무변이 + 부드러운 스크롤: 변이에서 실패한 검사와 대기를 뺀 검사만 돌렸다. `—`는 돌리지 않은 것이다.
+- 변이 + 부드러운 스크롤: 위 변이 사본에서 모든 맥락을 부드러운 스크롤로 돌린 종료 코드. 여러 번 돌린 것은 `·`로 잇는다.
+- 무변이 + 부드러운 스크롤: 변이에서 실패한 검사와 대기를 뺐던 검사만 돌렸다. `—`는 돌리지 않은 것이다.
 - 브라우저는 Chrome for Testing 158.0.8127.36이다(CI는 Chromium 153.0.8010.12).
 
-| 검사 | 변이 + 부드러운 스크롤 | 무변이 + 부드러운 스크롤 | 판정 | 비고 |
-| --- | --- | --- | --- | --- |
-| `account-blog-receipt` | 0 | — | 즉시 |  |
-| `account-doc-focus-sync` | 0 | — | 즉시 |  |
-| `account-library` | 0 | — | 즉시 |  |
-| `account-materials` | 0 | — | 즉시 |  |
-| `account-save-status` | 0 | — | 즉시 |  |
-| `ai-authorship` | 0 | — | 즉시 |  |
-| `app-feel` | 0 | — | 즉시 |  |
-| `app-motion` | 0 | — | 즉시 |  |
-| `artwork-metadata` | 0 | — | 즉시 |  |
-| `artwork-reference` | 0 | — | 즉시 |  |
-| `attachment-edit` | 0 | — | 즉시 |  |
-| `blog-autosave` | 0 | — | 즉시 |  |
-| `blog-default-server` | 0 | — | 즉시 |  |
-| `blog-editor-sync` | 0·0·0 | 0 | 유지 | 낮은 부하 3회는 변이를 놓쳤다. 부하 9의 1회만 `scroll stays 7 !== 14`로 잡았다. 기준 동작을 유지한다 |
-| `blog-manager` | 0 | — | 즉시 |  |
-| `blog-platform-home` | 0 | — | 즉시 |  |
-| `blog-public` | 0 | — | 즉시 |  |
-| `blog-release` | 1·1 | — | 판정 불가 | 얕은 복제에 옛 커밋이 없어 브라우저 실행 전에 끝난다. 공용 `makeContext`를 쓰지 않는다 |
-| `blog-series` | 0 | — | 즉시 |  |
-| `blog-series-reader` | 1·1 | 0 | 영향 없음 | 공용 `makeContext`를 쓰지 않는다 |
-| `blog-user-journeys` | 1 | 0 | 유지 |  |
-| `blog-writing-completion` | 0 | — | 즉시 |  |
-| `book-completion` | 0 | — | 즉시 |  |
-| `book-edition` | 0 | — | 즉시 |  |
-| `book-history` | 0 | — | 즉시 |  |
-| `book-import` | 0 | — | 즉시 |  |
-| `book-import-recovery` | 0 | — | 즉시 |  |
-| `book-insights` | 0 | — | 즉시 |  |
-| `book-preview` | 0 | — | 즉시 |  |
-| `book-print` | 0 | — | 즉시 |  |
-| `book-projects` | 0 | — | 즉시 |  |
-| `book-restore-entry` | 0 | — | 즉시 |  |
-| `book-search-navigation` | 0 | — | 즉시 |  |
-| `book-workshop` | 0 | — | 즉시 |  |
-| `book-workshop-recovery` | 0 | — | 즉시 |  |
-| `collection-library` | 0 | — | 즉시 |  |
-| `collection-media` | 0 | — | 즉시 |  |
-| `collection-metadata` | 0 | — | 즉시 |  |
-| `collection-picker` | 0 | — | 즉시 |  |
-| `composition-storage` | 0 | — | 즉시 |  |
-| `composition-sync` | 0 | — | 즉시 |  |
-| `core-experience` | 0 | 0·0 | 즉시 | 대기를 뺀 검사. 부드러운 스크롤 사본에서도 통과하고 기준 검사 파일도 변이에서 2/2 통과 |
-| `daily-entry` | 0 | — | 즉시 |  |
-| `edition-collection` | 0 | — | 즉시 |  |
-| `expression-design` | 0 | — | 즉시 |  |
-| `feature-flow` | 0 | — | 즉시 |  |
-| `full-backup` | 0 | — | 즉시 |  |
-| `full-backup-dates` | 0 | — | 즉시 |  |
-| `habit-tracker` | 0 | — | 즉시 |  |
-| `happiness-days` | 0 | — | 즉시 |  |
-| `home-entry` | 0 | — | 즉시 |  |
-| `home-refinement` | 0 | — | 즉시 |  |
-| `import-flow-quality` | 0 | — | 즉시 |  |
-| `input-output-quality` | 0 | — | 즉시 |  |
-| `integrated-release-entry` | 0 | — | 즉시 |  |
-| `life-annual-plan` | 0 | — | 즉시 |  |
-| `life-annual-plan-sync` | 0 | — | 즉시 |  |
-| `life-discovery-automation` | 0 | — | 즉시 |  |
-| `life-discovery-languages` | 0 | — | 즉시 |  |
-| `life-discovery-reactions` | 0 | — | 즉시 |  |
-| `life-discovery-reading` | 0 | — | 즉시 |  |
-| `life-external-discovery` | 0 | — | 즉시 |  |
-| `life-external-discovery-pwa` | 0 | — | 즉시 |  |
-| `life-external-discovery-pwa+EXTERNAL_DISCOVERY_PWA_PREVIOUS_VERSION=162+EXTERNAL_DISCOVERY_PWA_OUTPUT=.local_external-discovery-pwa-v162` | 0 | — | 즉시 |  |
-| `life-interest` | 0 | — | 즉시 |  |
-| `life-interest-pwa` | 0 | — | 즉시 |  |
-| `life-naver-capture` | 0 | — | 즉시 |  |
-| `life-personal-discovery` | 0 | — | 즉시 |  |
-| `life-rediscovery` | 1·1 | 0·0·1 | 즉시 | 기준 모사가 아님: 이 브랜치가 뺀 `scrollend` 대기 없이 부드러운 스크롤로 돌면 무변이에서도 1/3 실패. 기준 검사 파일은 변이에서 3/3 통과 |
-| `life-share` | 0 | — | 즉시 |  |
-| `life-social-import` | 0 | — | 즉시 |  |
-| `life-workbench` | 0 | — | 즉시 |  |
-| `life-writing` | 0 | — | 즉시 |  |
-| `life-writing-sync` | 0 | — | 즉시 |  |
-| `local-post-finder` | 0 | — | 즉시 |  |
-| `material-library` | 0 | — | 즉시 |  |
-| `material-writing-ai` | 0 | — | 즉시 |  |
-| `material-writing-output` | 0 | — | 즉시 |  |
-| `material-writing-sources` | 0 | — | 즉시 |  |
-| `material-writing-visual` | 0 | — | 즉시 |  |
-| `minor-defects-ui` | 0 | — | 즉시 |  |
-| `naver-blog` | 0 | — | 즉시 |  |
-| `naver-media-continuity` | 0 | — | 즉시 |  |
-| `naver-source-photo-status` | 0 | — | 즉시 |  |
-| `naver-ui-continuity` | 0 | — | 즉시 |  |
-| `news-card-feed` | 1 | 0 | 유지 |  |
-| `news-old-shell-sync` | 0 | — | 즉시 |  |
-| `news-pick` | 0 | — | 즉시 |  |
-| `news-social` | 0 | — | 즉시 |  |
-| `news-wide-search` | 1 | 1 | 유지 | 무변이의 실패 한 건은 브라우저 판 차이(Chrome 158의 `scrollend`)로 알려진 것. 변이에서만 `held back 350ms` 검사가 더 실패한다 |
-| `nine-board` | 0 | — | 즉시 |  |
-| `nine-board-compose` | 0 | — | 즉시 |  |
-| `nine-board-evidence` | 0 | — | 즉시 |  |
-| `nine-board-image` | 0 | — | 즉시 |  |
-| `nine-board-recovery` | 0 | — | 즉시 |  |
-| `nine-board-search` | 0 | — | 즉시 |  |
-| `nine-public-reader` | 1·0 | 0 | 영향 없음 | 공용 `makeContext`를 쓰지 않는다 |
-| `notes-menu` | 1·1 | 0 | 즉시(기준과 같음) | 실패 두 건은 `scrollRestoration` 직접 단언. 즉시 스크롤에서도 같은 단언이 잡는다 |
-| `obsidian-decisions` | 0 | — | 즉시 |  |
-| `obsidian-link-integration` | 1 | 0 | 유지 |  |
-| `obsidian-markdown` | 0 | — | 즉시 |  |
-| `obsidian-package` | 0 | — | 즉시 |  |
-| `obsidian-reading-scale` | 0 | — | 즉시 |  |
-| `obsidian-receive` | 0 | — | 즉시 |  |
-| `obsidian-review` | 0 | — | 즉시 |  |
-| `obsidian-update+OBSIDIAN_INTEGRATED=1` | 0 | — | 즉시 |  |
-| `obsidian-vault` | 0 | — | 즉시 |  |
-| `original-attachments+ORIGINALS_INTEGRATED=1` | 0 | — | 즉시 |  |
-| `other-space-post` | 0 | — | 즉시 |  |
-| `page-composer` | 0 | — | 즉시 |  |
-| `page-draft-conflict` | 0 | — | 즉시 |  |
-| `page-draft-recovery` | 0 | — | 즉시 |  |
-| `page-expression` | 0 | — | 즉시 |  |
-| `page-flow-quality` | 0 | — | 즉시 |  |
-| `photo-post` | 0 | — | 즉시 |  |
-| `photo-post-d1` | 0 | — | 즉시 |  |
-| `photo-post-delete` | 0 | — | 즉시 |  |
-| `photo-post-evidence` | 0 | — | 즉시 |  |
-| `photo-post-markdown-edit` | 0 | — | 즉시 |  |
-| `planning-frame` | 0 | — | 즉시 |  |
-| `platform-recovery` | 0 | — | 즉시 |  |
-| `post-limit-notice` | 0 | — | 즉시 |  |
-| `post-markdown-editor` | 0 | — | 즉시 |  |
-| `post-markdown-manager-preview` | 0 | — | 즉시 |  |
-| `post-markdown-old-tab` | 0 | — | 즉시 |  |
-| `post-markdown-old-tab-input` | 0 | — | 즉시 |  |
-| `post-markdown-packing` | 0 | — | 즉시 |  |
-| `post-markdown-public` | 0 | — | 즉시 |  |
-| `post-markdown-thumbnails` | 0 | — | 즉시 |  |
-| `preservation` | 0 | — | 즉시 |  |
-| `product-flow-quality` | 0 | — | 즉시 |  |
-| `profile-feed-media` | 0 | — | 즉시 |  |
-| `public-expression` | 0 | — | 즉시 |  |
-| `public-photo-copy` | 0 | — | 즉시 |  |
-| `purpose-news` | 0 | — | 즉시 |  |
-| `purpose-writing` | 0 | — | 즉시 |  |
-| `reader-markdown-excerpt` | 1 | 0 | 유지 |  |
-| `reader-panels` | 0 | — | 즉시 |  |
-| `reader-position-resize` | 1 | 0 | 유지 |  |
-| `reading-position-storage` | 0 | — | 즉시 |  |
-| `reading-quality` | 0·0·0 | 1·1 | 즉시 | 기준 모사가 아님: 이 브랜치가 뺀 스크롤 멎기 대기 없이 부드러운 스크롤로 돌면 무변이에서 2/2 실패(`onLine false`). 기준 검사 파일은 변이에서 3/3 통과 |
-| `reading-resume` | 1 | 0 | 유지 |  |
-| `reading-writing-quality` | 1 | 0 | 유지 |  |
-| `record-arrange` | 0 | — | 즉시 |  |
-| `records-news` | 0 | — | 즉시 |  |
-| `records-reader-small` | 1 | 0 | 유지 |  |
-| `records-split-resize` | 1 | 0 | 유지 |  |
-| `reflection-lenses` | 0 | — | 즉시 |  |
-| `reflection-page` | 0 | — | 즉시 |  |
-| `reflection-reading` | 0 | — | 즉시 |  |
-| `rss-connection` | 0 | — | 즉시 |  |
-| `rss-inbox-reflection` | 0 | — | 즉시 |  |
-| `schedule` | 0 | — | 즉시 |  |
-| `schedule-day-change` | 0 | — | 즉시 |  |
-| `schedule-entries` | 0 | — | 즉시 |  |
-| `schedule-exits` | 0 | — | 즉시 |  |
-| `schedule-quarter-layout` | 0 | — | 즉시 |  |
-| `search-quality` | 1 | 0 | 유지 |  |
-| `search-source-isolation` | 0 | — | 즉시 |  |
-| `settings` | 1 | 0 | 유지 |  |
-| `shell-same-account-reverify` | 0 | — | 즉시 |  |
-| `sns-blog-experience` | 0 | — | 즉시 |  |
-| `source-edit-draft` | 0 | — | 즉시 |  |
-| `source-folders` | 0 | — | 즉시 |  |
-| `source-merge` | 0 | — | 즉시 |  |
-| `source-merge-limits` | 0 | — | 즉시 |  |
-| `source-reader-compose` | 1 | 0 | 유지 |  |
-| `source-reimport` | 0 | — | 즉시 |  |
-| `structure-baseline` | 0 | — | 즉시 |  |
-| `subview-navigation` | 1·1 | 0 | 일부 유지 | 실패는 `history:` 검사 세 건뿐. 그 검사들은 이미 부드러운 스크롤 |
-| `sync-common-mixed` | 0 | — | 즉시 |  |
-| `sync-lifecycle` | 0 | — | 즉시 |  |
-| `sync-state-display` | 0 | — | 즉시 |  |
-| `sync-state-read-performance` | 0 | — | 즉시 |  |
-| `taste-link` | 0 | — | 즉시 |  |
-| `taste-writing` | 0 | — | 즉시 |  |
-| `timeline-display-sync` | 0 | — | 즉시 |  |
-| `timeline-single-writer` | 0 | — | 즉시 |  |
-| `travel-writing-history` | 1 | 0 | 유지 |  |
-| `travel-writing-history+NATIVE_SCROLL_DRIFT=20` | 1 | 0 | 유지 |  |
-| `travel-writing-resume` | 0 | — | 즉시 |  |
-| `two-cycle` | 0 | — | 즉시 |  |
-| `unified-home` | 0 | — | 즉시 |  |
-| `unified-search` | 0 | — | 즉시 |  |
-| `workbench-storage` | 0 | — | 즉시 |  |
-| `writing-ai` | 0 | — | 즉시 |  |
-| `writing-ai-toolbar` | 0 | — | 즉시 |  |
-| `writing-input` | 0 | — | 즉시 |  |
-| `writing-minor` | 1·1 | 0 | 일부 유지 | 실패는 `read-view-follows-another-tab` 장면뿐. 그 장면은 이미 부드러운 스크롤 |
-| `writing-recovery` | 0 | — | 즉시 |  |
-| `writing-revision` | 0 | — | 즉시 |  |
-| `writing-sync` | 0 | — | 즉시 |  |
-| `writing-sync-incoming` | 0 | — | 즉시 |  |
-| `writing-sync-storage` | 0 | — | 즉시 |  |
+| 검사 | 변이 + 부드러운 스크롤 | 무변이 + 부드러운 스크롤 | 변이를 잡는가 | 비고 | 실행 |
+| --- | --- | --- | --- | --- | --- |
+| `account-blog-receipt` | 0 | — | 못 잡음 |  |  |
+| `account-doc-focus-sync` | 0 | — | 못 잡음 |  |  |
+| `account-library` | 0 | — | 못 잡음 |  |  |
+| `account-materials` | 0 | — | 못 잡음 |  |  |
+| `account-save-status` | 0 | — | 못 잡음 |  |  |
+| `ai-authorship` | 0 | — | 못 잡음 |  |  |
+| `app-feel` | 0 | — | 못 잡음 |  |  |
+| `app-motion` | 0 | — | 못 잡음 |  |  |
+| `artwork-metadata` | 0 | — | 못 잡음 |  |  |
+| `artwork-reference` | 0 | — | 못 잡음 |  |  |
+| `attachment-edit` | 0 | — | 못 잡음 |  |  |
+| `blog-autosave` | 0 | — | 못 잡음 |  |  |
+| `blog-default-server` | 0 | — | 못 잡음 |  |  |
+| `blog-editor-sync` | 0·0·0 | 0 | 판별 못 함 | 통과 3회(부하 2.0·2.0·8.0). 1차 실행에서 실패 1회(부하 9.4, `scroll stays 7 !== 14`). 변이 탐지인지 부하 흔들림인지 판별하지 못함 |  |
+| `blog-manager` | 0 | — | 못 잡음 |  |  |
+| `blog-platform-home` | 0 | — | 못 잡음 |  |  |
+| `blog-public` | 0 | — | 못 잡음 |  |  |
+| `blog-release` | 1·1 | — | 판정 불가 | 얕은 복제에 옛 커밋이 없어 브라우저 실행 전에 끝난다 |  |
+| `blog-series` | 0 | — | 못 잡음 |  |  |
+| `blog-series-reader` | 1·1 | 0 | 잡음(자체 맥락) | 공용 `makeContext`를 쓰지 않는다 |  |
+| `blog-user-journeys` | 1 | 0 | 잡음 | 한 번 읽는 단언. 1차 실행(부하 6.1)에서는 통과했다 |  |
+| `blog-writing-completion` | 0 | — | 못 잡음 |  |  |
+| `book-completion` | 0 | — | 못 잡음 |  |  |
+| `book-edition` | 0 | — | 못 잡음 |  |  |
+| `book-history` | 0 | — | 못 잡음 |  |  |
+| `book-import` | 0 | — | 못 잡음 |  |  |
+| `book-import-recovery` | 0 | — | 못 잡음 |  |  |
+| `book-insights` | 0 | — | 못 잡음 |  |  |
+| `book-manuscript-layout` | 0 | 0 | 못 잡음 | 기본 설정(`reduce`) | 검수자 |
+| `book-manuscript-layout+BOOK_MANUSCRIPT_LAYOUT_MOTION=no-preference` | 1·1·1 | 0·0 | 잡음 | `Auto height input must not jump the page`. `workbench-ui.js:2185`·`:2653` 두 줄만 빼도 실패한다 | 검수자 |
+| `book-preview` | 0 | — | 못 잡음 |  |  |
+| `book-print` | 0 | — | 못 잡음 |  |  |
+| `book-projects` | 0 | — | 못 잡음 |  |  |
+| `book-restore-entry` | 0 | — | 못 잡음 |  |  |
+| `book-search-navigation` | 0 | — | 못 잡음 |  |  |
+| `book-workshop` | 0 | — | 못 잡음 |  |  |
+| `book-workshop-recovery` | 0 | — | 못 잡음 |  |  |
+| `collection-library` | 0 | — | 못 잡음 |  |  |
+| `collection-media` | 0 | — | 못 잡음 |  |  |
+| `collection-metadata` | 0 | — | 못 잡음 |  |  |
+| `collection-picker` | 0 | — | 못 잡음 |  |  |
+| `composition-storage` | 0 | — | 못 잡음 |  |  |
+| `composition-sync` | 0 | — | 못 잡음 |  |  |
+| `core-experience` | 0 | 0·0 | 못 잡음 | 기준 검사 파일도 변이에서 2/2 통과 |  |
+| `daily-entry` | 0 | — | 못 잡음 |  |  |
+| `edition-collection` | 0 | — | 못 잡음 |  |  |
+| `expression-design` | 0 | — | 못 잡음 |  |  |
+| `feature-flow` | 0 | — | 못 잡음 |  |  |
+| `full-backup` | 0 | — | 못 잡음 |  |  |
+| `full-backup-dates` | 0 | — | 못 잡음 |  |  |
+| `habit-tracker` | 0 | — | 못 잡음 |  |  |
+| `happiness-days` | 0 | — | 못 잡음 |  |  |
+| `home-entry` | 0 | — | 못 잡음 |  |  |
+| `home-refinement` | 0 | — | 못 잡음 |  |  |
+| `import-flow-quality` | 0 | — | 못 잡음 |  |  |
+| `input-output-quality` | 0 | — | 못 잡음 |  |  |
+| `integrated-release-entry` | 0 | — | 못 잡음 |  |  |
+| `life-annual-plan` | 0 | — | 못 잡음 |  |  |
+| `life-annual-plan-sync` | 0 | — | 못 잡음 |  |  |
+| `life-discovery-automation` | 0 | — | 못 잡음 |  |  |
+| `life-discovery-languages` | 0 | — | 못 잡음 |  |  |
+| `life-discovery-reactions` | 0 | — | 못 잡음 |  |  |
+| `life-discovery-reading` | 0 | — | 못 잡음 |  |  |
+| `life-external-discovery` | 0 | — | 못 잡음 |  |  |
+| `life-external-discovery-pwa` | 0 | — | 못 잡음 |  |  |
+| `life-external-discovery-pwa+EXTERNAL_DISCOVERY_PWA_PREVIOUS_VERSION=162+EXTERNAL_DISCOVERY_PWA_OUTPUT=.local_external-discovery-pwa-v162` | 0 | — | 못 잡음 |  |  |
+| `life-interest` | 0 | — | 못 잡음 |  |  |
+| `life-interest-pwa` | 0 | — | 못 잡음 |  |  |
+| `life-management` | 0 | 0 | 못 잡음 |  | 검수자 |
+| `life-naver-capture` | 0 | — | 못 잡음 |  |  |
+| `life-news` | 0 | 0 | 못 잡음 |  | 검수자 |
+| `life-personal-discovery` | 0 | — | 못 잡음 |  |  |
+| `life-rediscovery` | 1·1 | 0·0·1 | 못 잡음 | 이 실행은 `scrollend` 대기를 뺀 당시 검사 파일이라 기준 모사가 아니다(무변이에서도 1/3 실패). 대기가 있는 기준 검사 파일은 변이에서 3/3 통과 |  |
+| `life-share` | 0 | — | 못 잡음 |  |  |
+| `life-social-import` | 0 | — | 못 잡음 |  |  |
+| `life-workbench` | 0 | — | 못 잡음 |  |  |
+| `life-writing` | 0 | — | 못 잡음 |  |  |
+| `life-writing-sync` | 0 | — | 못 잡음 |  |  |
+| `local-post-finder` | 0 | — | 못 잡음 |  |  |
+| `management-clarity` | 0 | 0 | 못 잡음 |  | 검수자 |
+| `material-library` | 0 | — | 못 잡음 |  |  |
+| `material-writing-ai` | 0 | — | 못 잡음 |  |  |
+| `material-writing-output` | 0 | — | 못 잡음 |  |  |
+| `material-writing-sources` | 0 | — | 못 잡음 |  |  |
+| `material-writing-visual` | 0 | — | 못 잡음 |  |  |
+| `minor-defects-ui` | 0 | — | 못 잡음 |  |  |
+| `naver-blog` | 0 | — | 못 잡음 |  |  |
+| `naver-media-continuity` | 0 | — | 못 잡음 |  |  |
+| `naver-source-photo-status` | 0 | — | 못 잡음 |  |  |
+| `naver-ui-continuity` | 0 | — | 못 잡음 |  |  |
+| `news-card-feed` | 1 | 0 | 잡음 |  |  |
+| `news-old-shell-sync` | 0 | — | 못 잡음 |  |  |
+| `news-pick` | 0 | — | 못 잡음 |  |  |
+| `news-social` | 0 | — | 못 잡음 |  |  |
+| `news-wide-search` | 1 | 1 | 잡음 | 무변이의 실패 한 건은 브라우저 판 차이(Chrome 158의 `scrollend`)로 알려진 것. 변이에서만 `held back 350ms` 검사가 더 실패한다 |  |
+| `nine-board` | 0 | — | 못 잡음 |  |  |
+| `nine-board-compose` | 0 | — | 못 잡음 |  |  |
+| `nine-board-evidence` | 0 | — | 못 잡음 |  |  |
+| `nine-board-image` | 0 | — | 못 잡음 |  |  |
+| `nine-board-recovery` | 0 | — | 못 잡음 |  |  |
+| `nine-board-search` | 0 | — | 못 잡음 |  |  |
+| `nine-public-reader` | 1·0 | 0 | 잡음(자체 맥락) | 공용 `makeContext`를 쓰지 않는다. 두 번 중 한 번 실패 |  |
+| `notes-menu` | 1·1 | 0 | 직접 단언으로 잡음 | 실패 두 건은 `scrollRestoration === 'manual'` 직접 단언. 위치 단언이 `behavior` 변이를 잡는지는 판별하지 못했다 |  |
+| `obsidian-decisions` | 0 | — | 못 잡음 |  |  |
+| `obsidian-link-integration` | 1 | 0 | 잡음 |  |  |
+| `obsidian-markdown` | 0 | — | 못 잡음 |  |  |
+| `obsidian-package` | 0 | — | 못 잡음 |  |  |
+| `obsidian-reading-scale` | 0 | — | 못 잡음 |  |  |
+| `obsidian-receive` | 0 | — | 못 잡음 |  |  |
+| `obsidian-review` | 0 | — | 못 잡음 |  |  |
+| `obsidian-update+OBSIDIAN_INTEGRATED=1` | 0 | — | 못 잡음 |  |  |
+| `obsidian-vault` | 0 | — | 못 잡음 |  |  |
+| `original-attachments+ORIGINALS_INTEGRATED=1` | 0 | — | 못 잡음 |  |  |
+| `other-space-post` | 0 | — | 못 잡음 |  |  |
+| `page-composer` | 0 | — | 못 잡음 |  |  |
+| `page-draft-conflict` | 0 | — | 못 잡음 |  |  |
+| `page-draft-recovery` | 0 | — | 못 잡음 |  |  |
+| `page-expression` | 0 | — | 못 잡음 |  |  |
+| `page-flow-quality` | 0 | — | 못 잡음 |  |  |
+| `photo-post` | 0 | — | 못 잡음 |  |  |
+| `photo-post-d1` | 0 | — | 못 잡음 |  |  |
+| `photo-post-delete` | 0 | — | 못 잡음 |  |  |
+| `photo-post-evidence` | 0 | — | 못 잡음 |  |  |
+| `photo-post-markdown-edit` | 0 | — | 못 잡음 |  |  |
+| `planning-frame` | 0 | — | 못 잡음 |  |  |
+| `platform-recovery` | 0 | — | 못 잡음 |  |  |
+| `post-limit-notice` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-editor` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-manager-preview` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-old-tab` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-old-tab-input` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-packing` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-public` | 0 | — | 못 잡음 |  |  |
+| `post-markdown-thumbnails` | 0 | — | 못 잡음 |  |  |
+| `preservation` | 0 | — | 못 잡음 |  |  |
+| `product-flow-quality` | 0 | — | 못 잡음 |  |  |
+| `profile-feed-media` | 0 | — | 못 잡음 |  |  |
+| `public-expression` | 0 | — | 못 잡음 |  |  |
+| `public-photo-copy` | 0 | — | 못 잡음 |  |  |
+| `purpose-news` | 0 | — | 못 잡음 |  |  |
+| `purpose-workflow` | 0 | 0 | 못 잡음 |  | 검수자 |
+| `purpose-writing` | 0 | — | 못 잡음 |  |  |
+| `reader-markdown-excerpt` | 1 | 0 | 잡음 |  |  |
+| `reader-panels` | 0 | — | 못 잡음 |  |  |
+| `reader-position-resize` | 1 | 0 | 잡음 |  |  |
+| `reading-position-storage` | 0 | — | 못 잡음 |  |  |
+| `reading-quality` | 0·0·0 | 1·1 | 못 잡음 | 이 실행은 멎기 대기를 뺀 당시 검사 파일이라 기준 모사가 아니다(무변이에서 2/2 실패). 대기가 있는 기준 검사 파일은 변이에서 3/3 통과 |  |
+| `reading-resume` | 1 | 0 | 잡음 |  |  |
+| `reading-writing-quality` | 1 | 0 | 잡음 |  |  |
+| `record-arrange` | 0 | — | 못 잡음 |  |  |
+| `records-news` | 0 | — | 못 잡음 |  |  |
+| `records-reader-small` | 1 | 0 | 잡음 |  |  |
+| `records-split-resize` | 1 | 0 | 잡음 |  |  |
+| `reflection-lenses` | 0 | — | 못 잡음 |  |  |
+| `reflection-page` | 0 | — | 못 잡음 |  |  |
+| `reflection-reading` | 0 | — | 못 잡음 |  |  |
+| `reflection-to-outline` | 0 | 0 | 못 잡음 |  | 검수자 |
+| `rss-connection` | 0 | — | 못 잡음 |  |  |
+| `rss-inbox-reflection` | 0 | — | 못 잡음 |  |  |
+| `schedule` | 0 | — | 못 잡음 |  |  |
+| `schedule-day-change` | 0 | — | 못 잡음 |  |  |
+| `schedule-entries` | 0 | — | 못 잡음 |  |  |
+| `schedule-exits` | 0 | — | 못 잡음 |  |  |
+| `schedule-quarter-layout` | 0 | — | 못 잡음 |  |  |
+| `search-quality` | 1 | 0 | 잡음 |  |  |
+| `search-source-isolation` | 0 | — | 못 잡음 |  |  |
+| `settings` | 1 | 0 | 잡음 |  |  |
+| `shell-same-account-reverify` | 0 | — | 못 잡음 |  |  |
+| `sns-blog-experience` | 0 | — | 못 잡음 |  |  |
+| `source-edit-draft` | 0 | — | 못 잡음 |  |  |
+| `source-folders` | 0 | — | 못 잡음 |  |  |
+| `source-merge` | 0 | — | 못 잡음 |  |  |
+| `source-merge-limits` | 0 | — | 못 잡음 |  |  |
+| `source-reader-compose` | 1 | 0 | 잡음 |  |  |
+| `source-reimport` | 0 | — | 못 잡음 |  |  |
+| `startup-performance` | 0 | 0 | 못 잡음 |  | 검수자 |
+| `structure-baseline` | 0 | — | 못 잡음 |  |  |
+| `subview-navigation` | 1·1 | 0 | 일부 검사가 잡음 | `history:` 검사 세 건 |  |
+| `sync-common-mixed` | 0 | — | 못 잡음 |  |  |
+| `sync-lifecycle` | 0 | — | 못 잡음 |  |  |
+| `sync-state-display` | 0 | — | 못 잡음 |  |  |
+| `sync-state-read-performance` | 0 | — | 못 잡음 |  |  |
+| `taste-link` | 0 | — | 못 잡음 |  |  |
+| `taste-writing` | 0 | — | 못 잡음 |  |  |
+| `timeline-display-sync` | 0 | — | 못 잡음 |  |  |
+| `timeline-single-writer` | 0 | — | 못 잡음 |  |  |
+| `travel-writing-history` | 1 | 0 | 잡음 |  |  |
+| `travel-writing-history+NATIVE_SCROLL_DRIFT=20` | 1 | 0 | 잡음 |  |  |
+| `travel-writing-resume` | 0 | — | 못 잡음 |  |  |
+| `two-cycle` | 0 | — | 못 잡음 |  |  |
+| `unified-home` | 0 | — | 못 잡음 |  |  |
+| `unified-search` | 0 | — | 못 잡음 |  |  |
+| `workbench-storage` | 0 | — | 못 잡음 |  |  |
+| `writing-ai` | 0 | — | 못 잡음 |  |  |
+| `writing-ai-toolbar` | 0 | — | 못 잡음 |  |  |
+| `writing-input` | 0 | — | 못 잡음 |  |  |
+| `writing-minor` | 1·1 | 0 | 일부 장면이 잡음 | `read-view-follows-another-tab` 장면 |  |
+| `writing-recovery` | 0 | — | 못 잡음 |  |  |
+| `writing-revision` | 0 | — | 못 잡음 |  |  |
+| `writing-sync` | 0 | — | 못 잡음 |  |  |
+| `writing-sync-incoming` | 0 | — | 못 잡음 |  |  |
+| `writing-sync-storage` | 0 | — | 못 잡음 |  |  |
 
 </details>
 
-- 같은 변이에서 즉시 스크롤로 돌리면 통과하는 것을 세 검사로 확인했다(`subview-navigation`의 붙들기 검사, `reader-position-resize` 13건, `settings`). 유지하지 않았다면 이 검사들은 변이를 놓친다.
-- 걷어 낸 검사별 우회: `notes-menu`·`publish-recovery`의 `instantScroll` 호출, `integrated-release`의 같은 초기 스크립트, `subview-navigation`의 `clickAtRest`, `core-experience`·`reading-quality`의 스크롤 멎기 대기, `life-rediscovery`의 `scrollend` 대기. 단언과 제한시간은 그대로다.
 - 남는 한계:
-  - 부드러운 스크롤을 유지한 검사(전체 15개, 일부 2개, Docker 전용 13개)는 3절의 누름 경합에 예전과 같이 노출된다.
-  - 유지 목록은 72줄 중 일부만 지킨다. 독립 검수의 한 줄 변이에서 `ui.js:2341`(`holdPosition`), `ui.js:2773`(`restoreOriginView`), `ui.js:4036`은 유지 목록의 어느 검사도 잡지 못했다. 변경 전에도 잡지 못했으므로 회귀는 아니다. 줄마다 어느 검사가 지키는지는 조사하지 않았다.
-  - 즉시 스크롤로 도는 검사는 앱의 스크롤 호출에서 `behavior: 'instant'`가 빠져도 알아채지 못한다. 새 검사가 스크롤 위치를 단언하면 `{ smoothScroll: true }`를 준다(`tests/helpers/README.md`).
-  - 판정은 한 번 읽는 단언의 시점에 기댄다. 위 두 검사처럼 부하에 따라 갈릴 수 있고, 두 번의 실행에서 모두 통과한 검사가 다른 조건에서 변이를 잡을 가능성은 남는다.
-  - `makeContext`를 쓰지 않는 맥락(검사 36개 파일의 `browser.newContext`)은 그대로다.
-  - 변이 실행은 모두 Chrome 158이다. CI의 Chromium 153에서 같은 결과인지는 확인하지 않았다.
+  - 실행 목록은 `pages.yml`을 읽는 임시 스크립트가 만들었다. 첫 판은 한 줄 `run: node tests/…`와 `require('./…')`만 읽어 194개였다. 고친 판은 여러 줄 `run: |`와 `path.join`·`root + '/tests/…'` 불러오기를 읽어 202개(Docker 전용 18개 제외)다. 다른 형태의 등록·불러오기가 더 있으면 여전히 빠진다.
+  - 판정은 한 번 읽는 단언의 시점에 기댄다. "못 잡음"은 돌린 조건에서 통과했다는 뜻이다.
+  - 변이 실행은 모두 Chrome 158이다. Chromium 153에서 같은 결과인지는 확인하지 않았다.
+  - Docker 전용 18개는 돌리지 못했다.
+  - 공용 `makeContext`를 쓰지 않는 맥락(검사 36개 파일의 `browser.newContext`)은 자료에 직접 들어 있지 않다.
 
 ### 확인(이 컨테이너, 2026-12-02)
 
-- 환경: 4 vCPU 공유 컨테이너, Chrome for Testing 158.0.8127.36(경로 이름은 `chromium-1243`이지만 CI의 Chromium 153.0.8010.12와 다른 판이다), Playwright 1.63.0, `scripts/dev-server.py`. 브라우저 검사는 동시에 두 개까지 돌렸고 다른 세션의 검사가 한 개 더 돌 때가 있었다(1분 부하 2–14). 실제 Apple 기기나 GitHub Actions 러너의 결과가 아니다.
+- 환경: 4 vCPU 공유 컨테이너, Chrome for Testing 158.0.8127.36(경로 이름은 `chromium-1243`이지만 CI의 Chromium 153.0.8010.12와 다른 판이다), Playwright 1.63.0, `scripts/dev-server.py`. 실제 Apple 기기나 GitHub Actions 러너의 결과가 아니다.
 - 진단 문구(임시 검사, 저장소 밖):
   - 인증 요청이 답하지 않게 하면 `ready()` 오류에 `text "로그인을 확인하고 있습니다."`, `Shell.storage no`가 남는다. `shell.js`를 막으면 `text "홈을 여는 중입니다."`, `Shell no`가 남는다(`shellReady()`도 같다).
   - 스크립트 하나가 오지 않게 하면 공용 진입 도우미의 `goto` 오류에 `readyState loading, scripts parsed so far 97 (… 96 fetched, 1 pending)`이 남는다.
   - 주 스레드를 8초 막으면 진단 읽기는 2.0초에 `no answer from the page in 2000ms`로 끝나고 원래 오류가 그대로 던져진다. 통과한 단계에서는 `page.evaluate`를 한 번도 부르지 않는다.
   - 정상 `ready()` 12회: 바꾼 뒤 75–112ms(중앙값 93ms), 기준 커밋 76–105ms(중앙값 87ms).
-- `pages.yml`에 등록되고 공용 도우미를 불러오는 브라우저 검사 실행 194개(Docker 전용 18개 제외)를 최종 도우미에서 돌렸다. 종료 코드 0이 192개다.
-  - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋 `219cece`의 검사로도 이 컨테이너에서 같은 문구로 실패한다(단독 3회, 전체 1회). 원인은 브라우저 판이다. 문서가 짧아져 끌려 올라간 스크롤 뒤에 Chromium 153.0.8010.12(CI)는 `scrollend`를 내지 않고 이 컨테이너의 Chrome 158.0.8127.36은 낸다. 검사 수정과 기록은 별도 브랜치 `core6/news-wide-scroll`(`2026-12-02-news-wide-scrollend.md`)에 있다. 이 브랜치에서는 그대로 실패한다.
-  - `blog-release`: 종료 코드 1. 얕은 복제에 커밋 `9479866`이 없어 브라우저를 띄우기 전에 `git show`에서 끝난다.
-  - 첫 실행에서 한 번 실패하고 다시 돌린 3회는 통과한 것: `writing-sync`의 `account switch rejects held draft response…`(부하 8.3, `page.goto: Navigation to "…/login.html?next=index.html" is interrupted by another navigation to "…/index.html"`). 로그아웃 뒤 앱의 이동과 검사의 `goto`가 겹친 것으로 보이지만 재현하지 못했다. 미해결로 둔다. 검사와 앱의 이 경로는 이번에 바꾸지 않았다.
-- `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
-
-### 독립 검수 뒤 고친 것과 확인(2026-12-02)
-
-- 고친 것: `blog-user-journeys`를 유지 목록에 넣었다(MAJOR-1). Docker 전용 13개는 기준 동작을 유지한다. 문구 표의 재시도 설명·시각 기준·주소 설명을 고쳤고, 주소의 `#` 뒤는 항상 가린다. 도우미 주석과 `tests/helpers/README.md`에 변화 기록의 한계와 팝업 한계를 적었다.
-- `blog-user-journeys`: `assets/life/home.js`의 기준 줄(`row.scrollIntoView({ block: 'start', behavior: 'instant' })`)에서 `behavior`만 뺀 사본에서 종료 코드 1 ×2(`The just-saved matching row must remain visible after its sort position changes`), 무변이에서 0 ×2.
-- 2차 전수 확인은 위 표와 접어 넣은 목록이다. 새로 유지 목록에 든 검사는 `blog-user-journeys` 하나다.
-- 이번에 바꾼 검사와 대표 검사를 최종 파일로 다시 돌렸다. 모두 종료 코드 0이다: `blog-user-journeys`, `blog-editor-sync`, `unified-home`, `structure-baseline`, `book-edition`, `app-motion`, `reader-panels`, `writing-input`, `life-rediscovery`, `reading-quality`, `core-experience`.
-  - 도우미의 이번 변경은 주석과 실패 경로의 주소 표기뿐이다. 통과 경로는 같으므로 194개 전체를 다시 돌리지는 않았다.
-  - Docker 전용 15개(유지 13, 주석만 바꾼 2)는 구문 검사만 했다.
-- `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
