@@ -75,7 +75,11 @@ async function main() {
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
   async function check(name, run, { width = 1440, catalog = feed(), oldShell = false } = {}) {
     if (only && !name.includes(only)) return;
-    const server = new FakeCloud(), context = await makeContext(browser, server, 'news-card-' + report.checks.length, accounts.a, { viewport: { width, height: sizes[width] } });
+    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
+    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
+    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
+    // 'S1 returning from the reader keeps the place' (scroll restored) at 1440, 820 and 390.
+    const server = new FakeCloud(), context = await makeContext(browser, server, 'news-card-' + report.checks.length, accounts.a, { viewport: { width, height: sizes[width] }, smoothScroll: true });
     const state = { catalog, catalogRequests: 0, images: [], publisher: [], hold: null, broken: new Set(), tiny: new Set() };
     await context.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());

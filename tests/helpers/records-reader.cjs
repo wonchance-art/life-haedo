@@ -15,7 +15,8 @@ const { withStartupState } = require('./startup-state.cjs');
 const go = (page, address) => withStartupState(page, 'goto', () => page.goto(address));
 
 const frames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-function suite(name, scope) {
+// smoothScroll: a suite that checks positions the app puts back keeps the page's real smooth scrolling (see makeContext).
+function suite(name, scope, { smoothScroll = false } = {}) {
   const out = path.resolve(process.env.RECORDS_READER_OUTPUT || path.join(__dirname, '../../.local', name));
   const report = { createdAt: new Date().toISOString(), scope, checks: [], consoleErrors: [], pageErrors: [], external: [], captures: [] };
   let browser = null;
@@ -26,7 +27,7 @@ function suite(name, scope) {
   }
   // One isolated signed-in context on the records list.
   async function open({ width = 1440, height = 900, touch = false, url = '/index.html?section=records', server = new FakeCloud(), device = name + '-' + Math.random().toString(36).slice(2), label = name } = {}) {
-    const context = await makeContext(browser, server, device, accounts.a, { viewport: { width, height }, hasTouch: touch });
+    const context = await makeContext(browser, server, device, accounts.a, { viewport: { width, height }, hasTouch: touch, smoothScroll });
     const page = await context.newPage(); page.setDefaultTimeout(Number(process.env.RECORDS_READER_TIMEOUT) || 15000);
     page.on('console', event => { if (event.type() === 'error') report.consoleErrors.push({ check: label, message: event.text() }); });
     page.on('pageerror', error => report.pageErrors.push({ check: label, message: error.message }));
