@@ -32,6 +32,9 @@ function safeAddress(value) {
 async function startupTrail(context) {
   await context.addInitScript(key => {
     try {
+      // The top document only: #lifeStartup is the app page's own notice, and a listener in a sandboxed frame (the book
+      // print preview) is a blocked script that suites count as a console error.
+      if (window.top !== window) return;
       const trail = [], symbol = Symbol.for(key);
       Object.defineProperty(document, symbol, { value: trail, configurable: true });
       const watch = () => {

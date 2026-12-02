@@ -12,7 +12,11 @@
 'use strict';
 const R = require('./helpers/records-reader.cjs');
 const { assert, frames, settle } = R;
-const S = R.suite('reader-markdown-excerpt', 'Local Chromium, synthetic Auth, anonymous Markdown records. A passage picked in the formatted view never becomes an excerpt locator.');
+// smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
+// once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
+// (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
+// 24 checks: 'the paragraph stays at its height' after a pick in the formatted view (490.9 → 701.6).
+const S = R.suite('reader-markdown-excerpt', 'Local Chromium, synthetic Auth, anonymous Markdown records. A passage picked in the formatted view never becomes an excerpt locator.', { smoothScroll: true });
 const pad = (from, count) => Array.from({ length: count }, (_, index) => `채움 문단 ${from + index}은 읽기 화면을 길게 만들려고 넣은 익명 문장이다.`).join('\n\n');
 const NOTICE = '발췌할 구절은 원문 텍스트에서 다시 선택해 주세요.';
 const INSTRUCTION = '원문에서 발췌할 구절을 선택하세요.';
