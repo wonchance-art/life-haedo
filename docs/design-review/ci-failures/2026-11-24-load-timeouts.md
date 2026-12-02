@@ -211,7 +211,7 @@ page.waitForFunction: Timeout 15000ms exceeded.
 - 변이: 임시 사본에서 `assets/life`의 `behavior: 'instant'`가 든 72줄을 `'auto'`로 바꾸고 `history.scrollRestoration`을 항상 `auto`로 두었다.
 - 실행은 두 번이다. 1차는 기준 커밋의 검사 파일로 194개 실행(다른 세션과 겹쳐 1분 부하 6–13). 2차는 당시 브랜치의 검사 파일을 모든 맥락이 부드러운 스크롤이 되게 한 사본으로 같은 194개 실행(동시 두 개, 부하 2–10). 아래 목록은 2차의 종료 코드다.
 - 2차의 검사 파일은 우회를 걷어 낸 당시 판이다. `life-rediscovery`·`reading-quality`는 뺀 대기 때문에 기준 모사가 아니었고, 대기가 있는 기준 검사 파일로 따로 돌렸다(비고).
-- 목록에서 빠졌던 8개 실행은 독립 검수자가 같은 변이로 돌린 결과를 옮겼다(`실행` 열의 `검수자`).
+- 목록에서 빠졌던 8개 실행은 독립 검수자가 같은 변이로 돌린 결과를 옮겼다(`실행` 열의 `검수자`). 이 가운데 `no-preference` 행을 뺀 7행의 "무변이" 값은 검수자의 실행이 아니라 철회한 판의 202개 실행(작업자, 기본이 부드러운 스크롤)에서 온 값이다. 검수자의 무변이 실행은 당시 기본값(즉시)이었다.
 - 변이에서 실패한 검사(앱의 스크롤 동작을 지키는 검사):
   - 검사 전체: `blog-user-journeys`, `book-manuscript-layout`(`no-preference` 단계), `news-card-feed`, `news-wide-search`, `obsidian-link-integration`, `reader-markdown-excerpt`, `reader-position-resize`, `reading-resume`, `reading-writing-quality`, `records-reader-small`, `records-split-resize`, `search-quality`, `settings`, `source-reader-compose`, `travel-writing-history`.
   - 일부: `subview-navigation`의 `history:` 검사 세 건, `writing-minor`의 `read-view-follows-another-tab` 장면, `notes-menu`의 `scrollRestoration` 직접 단언 두 건.
@@ -455,6 +455,20 @@ page.waitForFunction: Timeout 15000ms exceeded.
 - 철회한 판에서 공용 도우미를 불러오는 등록 브라우저 검사 실행 202개(Docker 전용 18개 제외)를 돌렸다(동시 두 개, 1분 부하 2–8). 종료 코드 0이 200개다.
   - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋의 검사로도 이 컨테이너에서 같은 문구로 실패한다. 원인은 브라우저 판이다. 문서가 짧아져 끌려 올라간 스크롤 뒤에 Chromium 153.0.8010.12(CI)는 `scrollend`를 내지 않고 이 컨테이너의 Chrome 158.0.8127.36은 낸다. 검사 수정과 기록은 [news-wide-search 끌려 올라간 스크롤 기록](2026-12-02-news-wide-scrollend.md)에 있고 이 변경과 같은 PR로 합쳤다. 위 종료 코드 1은 합치기 전 작업 브랜치(`core6/test-diagnostics`)에서 잰 값이다.
   - `daily-entry`: 한 번 실패했다(부하 6.2). `m2: a connection that answers every account check after 12 seconds…`에서 계정 확인 요청이 기대보다 하나 더 기록됐다(`[36000, null, null]`). 같은 실행 묶음의 재실행과 낮은 부하 3회는 통과했고, 바쁜 반복 6개를 건 실행도 이 브랜치 2/2, 기준 검사 파일 2/2 통과다. 재현하지 못했다. 미해결로 둔다. 이 검사 파일은 기준과 같다.
+    - 보존한 실패 출력(2026-12-02, Chrome for Testing 158.0.8127.36, 철회한 판 `53a689f1`, 검사 파일은 기준과 같음):
+
+      ```
+      FAIL m2: a connection that answers every account check after 12 seconds: the opening’s own check is given up at 10 s, the first timed try (limit 20 s) is answered and the app opens by itself; the opening does not ask again for what that try answered
+      AssertionError [ERR_ASSERTION]: after the check that was given up: as many checks as the ordinary opening, each answered after its 12 s
+      + actual - expected
+        [ [ 0, 'aborted', 10000 ... ],
+      +   [ 36000, null, null ]
+        ]
+          at check.expect (tests/daily-entry-browser.cjs:306:14)
+      ```
+    - 독립 검수의 판단: 이번에 맥락마다 더해진 초기 스크립트(`startupTrail`)는 수신기 하나와 `#lifeStartup` 감시 하나뿐이고 요청·저장소·타이머·이벤트를 건드리지 않는다. 이 check는 `ready()`·`shellReady()`를 부르지 않는다. 인과 경로를 코드에서 찾지 못했다.
+    - 검수자의 재현 시도는 모두 통과했다: 이 check만 바쁜 반복 6개에서 12/12(이 브랜치), 12/12(기준 검사 파일), 전체 검사 3회.
+    - 다음 조사의 출발점: 계정 확인이 하나 더 나가는 앱 쪽 조건은 `assets/platform-auth.js`의 `authGeneration` 증가(SDK Auth 이벤트, 다른 탭의 storage 이벤트, pagehide/pageshow, 취소)와 가짜 시계상의 기한 초과다. 앱이 열린 뒤 4초 동안 일상적인 추가 확인은 없었다(기준 3회, 이 브랜치 3회 계측). 더 나간 요청은 가짜 시계 36000에 기록됐고 답이 없다.
 - 기본값을 시도하던 판에서 본 것 하나를 미해결로 남긴다. `writing-sync`의 `account switch rejects held draft response…`가 한 번 실패했다(부하 8.3, `page.goto: Navigation to "…/login.html?next=index.html" is interrupted by another navigation to "…/index.html"`). 다시 돌린 3회와 철회한 판의 실행은 통과했다. 로그아웃 뒤 앱의 이동과 검사의 `goto`가 겹친 것으로 보이지만 재현하지 못했다.
 - `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
 - Docker 전용 18개는 돌리지 못했다. 그중 `publish-recovery`·`integrated-release`만 기준과 다르다(`{ instantScroll: true }`).
