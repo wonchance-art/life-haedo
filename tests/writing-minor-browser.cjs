@@ -250,7 +250,10 @@ H.run(__filename, {
   },
   // m4: the read view follows a change made in another tab (the saved revision takes a new id there).
   async 'read-view-follows-another-tab'({ open, problems, name }) {
-    const { page: a, context } = await open();
+    // smoothScroll: this scene keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
+    // once by default). With the app's instant scrolls taken out of a scratch copy (2026-12-02) 'the block being read is
+    // still the first on screen' fails only while html{scroll-behavior:smooth} is in effect.
+    const { page: a, context } = await open({ options: { smoothScroll: true } });
     // What this device has recorded about replaced posts at the moment a saved post is written.
     await context.addInitScript(() => {
       const put = IDBObjectStore.prototype.put;

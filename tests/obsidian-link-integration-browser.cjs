@@ -14,7 +14,11 @@ async function main() {
   const report = { pass: false, checks: [], screenshots: [], errors: [], consoleErrors: [], externalRequests: [], scope: 'Synthetic SDK/Auth/HTTP; actual UI, IDB, exact text, Core backup and local account boundary. No real vault, Naver, Apple device or production data.' };
   report.sourceHashes = await hashes(); report.testHash = hash(await fs.readFile(__filename));
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  const server = new CaptureCloud(), context = await makeContext(browser, server, 'obsidian-links', accounts.a);
+  // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
+  // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
+  // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
+  // the return from a linked original must stand at the scroll position it left (within 2px).
+  const server = new CaptureCloud(), context = await makeContext(browser, server, 'obsidian-links', accounts.a, { smoothScroll: true });
   const page = await context.newPage(); page.setDefaultTimeout(20000);
   page.on('pageerror', error => report.errors.push(error.message));
   page.on('console', m => { if (m.type() === 'error') report.consoleErrors.push(m.text()); });

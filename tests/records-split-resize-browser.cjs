@@ -92,7 +92,11 @@ async function main() {
   await fs.mkdir(out, { recursive: true });
   const browser = await playwright().chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
   async function check(name, run, viewport = { width: 1440, height: 960 }) {
-    const server = new FakeCloud(), context = await makeContext(browser, server, 'records-split-' + report.checks.length, accounts.a, { viewport });
+    // smoothScroll: this suite keeps the page's real smooth scrolling (makeContext in unified-home-browser.cjs scrolls at
+    // once by default). With the app's instant scrolls and manual scroll restoration taken out of a scratch copy
+    // (2026-12-02) it fails only while html{scroll-behavior:smooth} is in effect:
+    // 'Home on the separator: the character being read stays at its height' (records separator).
+    const server = new FakeCloud(), context = await makeContext(browser, server, 'records-split-' + report.checks.length, accounts.a, { viewport, smoothScroll: true });
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if ([new URL(base).origin, cloud].includes(url.origin)) return route.fallback();

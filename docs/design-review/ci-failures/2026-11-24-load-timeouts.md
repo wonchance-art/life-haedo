@@ -129,3 +129,44 @@
 - `unified-home` `ready()` 15초의 원인은 모른다(위 2절).
 - 1–3절의 수치는 이 공유 컨테이너 한 대의 측정이다. GitHub Actions 러너의 수치는 아니다.
 - 원래 실패 순간의 부하 구성(다른 세션의 Docker·PostgreSQL 등)은 다시 만들지 못했다. 부하 실험은 브라우저 검사와 바쁜 반복으로 대신했다.
+
+## 후속(2026-12-02): 공용 도우미의 진단 문구와 즉시 스크롤
+
+- 범위: 검사 도우미와 검사 파일, 이 문서. 앱 코드(`assets/`, `*.html`, `sw.js`)는 바꾸지 않았다. 대기 조건과 제한시간도 그대로다.
+- 위 "남은 일"의 두 미해결 실패(`unified-home` `ready()` 15초, `account-library` 멈춤)는 여전히 재현되지 않았다. 이번 변경은 원인을 고치지 않는다. 다음에 나오면 멈춘 단계가 오류에 남는다.
+
+### 공용 도우미가 지금 하는 일
+
+- `ready(page)`·`shellReady(page)`(`tests/unified-home-browser.cjs`)는 기다리는 조건과 제한시간이 그대로다. 실패했을 때만 `tests/helpers/startup-state.cjs`가 같은 오류 객체의 `message`와 `stack`에 한 단락을 덧붙인다.
+  - 원래 오류의 종류·이름·첫 줄은 그대로다(`TimeoutError`, `page.waitForFunction: Timeout 15000ms exceeded.`).
+  - 통과한 대기에서는 페이지를 읽지 않는다. 진단 읽기는 `page.evaluate` 한 번이고 2초로 제한한다. 페이지가 답하지 않으면 그 사실을 적고 원래 오류를 던진다.
+- 공용 `makeContext`는 두 가지를 더 한다.
+  - `#lifeStartup`의 변화를 시각과 함께 적어 두는 초기 스크립트를 넣는다(문서에 심볼로 보관, 전역 이름 없음, 최대 24건).
+  - 기존 `instantScroll(context)`를 기본으로 적용한다(3절의 원인을 한 곳에서 막는다). `{ smoothScroll: true }`를 주면 페이지의 실제 부드러운 스크롤을 유지한다.
+- 공용 진입 도우미 두 곳(`helpers/records-reader.cjs`의 `suite.open`·`list`, `helpers/writing-input.cjs`의 `home`)은 `page.goto` 실패에도 같은 단락을 붙인다. 검사가 직접 부르는 `page.goto`는 그대로다(1절의 세 실패가 난 `notes-menu`·`home-entry`·`settings`가 여기에 든다).
+
+### 새 오류 문구 읽는 법
+
+```
+page.waitForFunction: Timeout 15000ms exceeded.
+  Startup state when ready() failed after 15004ms: Address http://127.0.0.1:4184/index.html?section=records. #lifeStartup shown, role=status, text "로그인을 확인하고 있습니다.", no button; #lifeApp hidden; HaedoLife yes, Shell yes, Shell.storage no, Shell.sync no, account known to HaedoAuth no; readyState complete, scripts parsed so far 158 (158 with a file: 158 fetched, 0 pending), resources fetched 191.
+  #lifeStartup changes (ms since navigation, read at 15351): 343 status "로그인을 확인하고 있습니다."
+```
+
+| 문구 | 뜻 | 다음에 볼 것 |
+| --- | --- | --- |
+| 첫 줄이 `page.waitForFunction` | 조건(`Shell.storage`가 있고 `#lifeApp`이 보임)이 제한시간 안에 참이 되지 않았다 | 아래 줄들 |
+| 첫 줄이 `page.evaluate` | 조건은 참이 됐고 `HaedoLife.Shell.ready`가 거절됐다 | 그 줄의 원래 오류 |
+| `text "홈을 여는 중입니다."`, `Shell no` | 셸이 시작되지 않았다. `readyState loading`이고 `scripts parsed so far`가 158보다 작으면 스크립트 실행 중이다(1절의 CPU 부족과 같은 모양) | `scripts`의 `pending`이 0이 아니면 받지 못한 파일이 있다 |
+| `text "로그인을 확인하고 있습니다."` | 인증 확인이 끝나지 않았다 | 변화 기록에 이 문구만 있으면 한 번의 확인이 그동안 답을 받지 못했다. 가짜 인증 서버 쪽 요청 기록을 본다 |
+| `text "계정 자료를 확인하고 있습니다."` | 인증은 끝났고 계정 자료 준비에서 멈췄다 | IndexedDB 열기·계정 문서 읽기 |
+| `role=alert`, `다시 확인 button` | 확인이 실패했다 | 변화 기록의 `alert`가 여러 번이면 자동 재시도(2·5·15초)가 돌았다. 2절의 "15초를 넘을 수 있는 경로"가 이것이다 |
+| `#lifeStartup hidden`, `#lifeApp shown`, `Shell.storage yes` | 읽는 순간에는 조건이 참이다. 제한시간 직후에 준비가 끝났다 | 변화 기록의 `hidden` 시각을 `failed after`와 견준다. 원래 실패 직후 화면에 자료 화면이 떠 있던 것과 같은 모양이다 |
+| `no answer from the page in 2000ms` | 주 스레드가 2초 동안 답하지 않았다 | 긴 작업이나 CPU 부족. 부하 기록을 함께 본다 |
+| `the page could not be read: …` | 페이지나 맥락이 닫혔거나 이동 중이다 | 그 줄의 원래 오류 |
+
+- `Address`는 질의 이름만 남긴다. 값은 앱의 화면 항목(`section`·`view`·`compose`·`unit`·`date`·`tab`·`mode`)만 보이고 나머지는 `…`로 적는다. `#` 뒤는 짧은 이름일 때만 보인다.
+- `account-library` 멈춤에 대해서는 다음과 같다.
+  - `captureThree`의 `evaluateAll`에서 다시 멈추면 기존 `stall-watch` 문구(`Main thread: answers` 또는 `no answer in 3000ms`)가 나온다. 이번에 바꾸지 않았다.
+  - `ready()`·`shellReady()`의 대기에서 멈춰 제한시간에 걸리면 위 단락이 붙는다.
+  - `ready()` 안의 `page.evaluate(() => HaedoLife.Shell.ready)`에는 제한시간이 없다. 여기서 멈추면 오류가 나지 않아 문구도 남지 않는다. 제한을 새로 넣는 일은 대기를 바꾸는 것이라 이번 범위에서 뺐다.
