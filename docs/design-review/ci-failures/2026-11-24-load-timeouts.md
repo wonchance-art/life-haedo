@@ -170,3 +170,41 @@ page.waitForFunction: Timeout 15000ms exceeded.
   - `captureThree`의 `evaluateAll`에서 다시 멈추면 기존 `stall-watch` 문구(`Main thread: answers` 또는 `no answer in 3000ms`)가 나온다. 이번에 바꾸지 않았다.
   - `ready()`·`shellReady()`의 대기에서 멈춰 제한시간에 걸리면 위 단락이 붙는다.
   - `ready()` 안의 `page.evaluate(() => HaedoLife.Shell.ready)`에는 제한시간이 없다. 여기서 멈추면 오류가 나지 않아 문구도 남지 않는다. 제한을 새로 넣는 일은 대기를 바꾸는 것이라 이번 범위에서 뺐다.
+
+### 즉시 스크롤을 공용으로 옮기며 확인한 것
+
+- 방식이 바뀌었다. `instant-scroll.cjs`는 `<html>`의 `style` 속성 대신 만든 스타일시트(`document.adoptedStyleSheets`)로 `html{scroll-behavior:auto!important}`를 넣고, 맨 위 문서에만 적용한다.
+  - `style` 속성은 문서의 HTML을 바꾼다. 모든 검사에 적용하자 `book-edition`이 실패했다(생성한 인쇄 문서를 맨 위 문서로 열어 원본과 글자 단위로 비교한다).
+  - 프레임에서 `DOMContentLoaded`를 기다리던 수신기는 샌드박스 프레임(책 인쇄 미리보기)에서 "차단된 스크립트" 콘솔 오류가 됐다. `book-print`·`book-workshop`·`book-completion`·`book-restore-entry`가 이 오류로 실패했다.
+  - 만든 스타일시트는 문서가 생길 때 바로 들어가 수신기가 필요 없고, CSP `style-src 'self'` 공개 화면(blog·share·cover·series)에서도 적용된다(계산된 값 `auto`, 콘솔 오류 0).
+- 즉시 스크롤은 앱이 부르는 스크롤까지 즉시로 만든다. 그래서 앱의 `behavior: 'instant'`가 빠져도 즉시 스크롤 맥락의 검사는 알아채지 못한다. 이 손실이 어디서 나는지 변이로 확인했다.
+  - 임시 사본에서 `assets/life`의 `behavior: 'instant'`가 든 72줄을 `'auto'`로 바꾸고 `history.scrollRestoration`을 항상 `auto`로 두었다. 기준 커밋의 검사(부드러운 스크롤 그대로)로 등록 브라우저 검사 194개 실행을 모두 돌렸다.
+  - 이 변이에서 실패한 검사는 페이지의 실제 부드러운 스크롤을 유지해야 앱의 즉시 스크롤을 계속 지킨다. `{ smoothScroll: true }`를 주고 근거를 주석으로 남겼다.
+
+| 처리 | 검사 |
+| --- | --- |
+| 검사 전체가 부드러운 스크롤 유지(14) | `blog-editor-sync`, `news-card-feed`, `news-wide-search`, `obsidian-link-integration`, `reader-markdown-excerpt`, `reader-position-resize`, `reading-resume`, `reading-writing-quality`, `records-reader-small`, `records-split-resize`, `search-quality`, `settings`, `source-reader-compose`, `travel-writing-history` |
+| 일부만 유지(2) | `subview-navigation`의 `history:` 검사들, `writing-minor`의 다른 탭을 따라가는 읽기 장면 |
+| 변이에서 실패했지만 그대로 둔 것(3) | `notes-menu`는 `scrollRestoration === 'manual'`을 직접 단언해 즉시 스크롤에서도 같은 변이를 잡는다(위치 단언은 `behavior` 변이만으로는 부드러운 스크롤에서도 통과했다). `nine-public-reader`·`blog-series-reader`는 공용 `makeContext`를 쓰지 않아 영향이 없다 |
+
+- 같은 변이에서 즉시 스크롤로 돌리면 통과하는 것을 세 검사로 확인했다(`subview-navigation`의 붙들기 검사, `reader-position-resize` 13건, `settings`). 유지하지 않았다면 이 검사들은 변이를 놓친다.
+- 걷어 낸 검사별 우회: `notes-menu`·`publish-recovery`의 `instantScroll` 호출, `integrated-release`의 같은 초기 스크립트, `subview-navigation`의 `clickAtRest`, `core-experience`·`reading-quality`의 스크롤 멎기 대기, `life-rediscovery`의 `scrollend` 대기. 단언과 제한시간은 그대로다.
+- 남는 한계:
+  - 부드러운 스크롤을 유지한 16개 검사는 3절의 누름 경합에 예전과 같이 노출된다.
+  - 즉시 스크롤로 도는 나머지 검사는 앱의 스크롤 호출에서 `behavior: 'instant'`가 빠져도 알아채지 못한다. 위 16개가 지금 그 일을 맡는다. 새 검사가 스크롤 위치를 단언하면 `{ smoothScroll: true }`를 준다(`tests/helpers/README.md`).
+  - `makeContext`를 쓰지 않는 맥락(검사 36개 파일의 `browser.newContext`)은 그대로다.
+  - Docker로만 도는 `publish-recovery`·`integrated-release`는 이 컨테이너에서 돌리지 못했다. 두 검사가 쓰던 것과 같은 효과(로그인·익명 맥락, CSP 공개 화면에서 계산된 값 `auto`)는 임시 검사로 확인했다.
+
+### 확인(이 컨테이너, 2026-12-02)
+
+- 환경: 4 vCPU 공유 컨테이너, Chrome for Testing 158.0.8127.36(`chromium-1243`), Playwright 1.63.0, `scripts/dev-server.py`. 브라우저 검사는 동시에 두 개까지 돌렸고 다른 세션의 검사가 한 개 더 돌 때가 있었다(1분 부하 2–14). 실제 Apple 기기나 GitHub Actions 러너의 결과가 아니다.
+- 진단 문구(임시 검사, 저장소 밖):
+  - 인증 요청이 답하지 않게 하면 `ready()` 오류에 `text "로그인을 확인하고 있습니다."`, `Shell.storage no`가 남는다. `shell.js`를 막으면 `text "홈을 여는 중입니다."`, `Shell no`가 남는다(`shellReady()`도 같다).
+  - 스크립트 하나가 오지 않게 하면 공용 진입 도우미의 `goto` 오류에 `readyState loading, scripts parsed so far 97 (… 96 fetched, 1 pending)`이 남는다.
+  - 주 스레드를 8초 막으면 진단 읽기는 2.0초에 `no answer from the page in 2000ms`로 끝나고 원래 오류가 그대로 던져진다. 통과한 단계에서는 `page.evaluate`를 한 번도 부르지 않는다.
+  - 정상 `ready()` 12회: 바꾼 뒤 75–112ms(중앙값 93ms), 기준 커밋 76–105ms(중앙값 87ms).
+- `pages.yml`에 등록되고 공용 도우미를 불러오는 브라우저 검사 실행 194개(Docker 전용 18개 제외)를 최종 도우미에서 돌렸다. 종료 코드 0이 192개다.
+  - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋 `219cece`의 검사로도 이 컨테이너에서 같은 문구로 실패한다(단독 3회, 전체 1회). 같은 커밋의 CI는 녹색이다. 이번 변경과 무관한 이 환경의 실패로 기록한다.
+  - `blog-release`: 종료 코드 1. 얕은 복제에 커밋 `9479866`이 없어 브라우저를 띄우기 전에 `git show`에서 끝난다.
+  - 첫 실행에서 한 번 실패하고 다시 돌린 3회는 통과한 것: `writing-sync`의 `account switch rejects held draft response…`(부하 8.3, `page.goto: Navigation to "…/login.html?next=index.html" is interrupted by another navigation to "…/index.html"`). 로그아웃 뒤 앱의 이동과 검사의 `goto`가 겹친 것으로 보이지만 재현하지 못했다. 미해결로 둔다. 검사와 앱의 이 경로는 이번에 바꾸지 않았다.
+- `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
