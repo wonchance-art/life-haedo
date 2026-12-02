@@ -448,3 +448,13 @@ page.waitForFunction: Timeout 15000ms exceeded.
   - 스크립트 하나가 오지 않게 하면 공용 진입 도우미의 `goto` 오류에 `readyState loading, scripts parsed so far 97 (… 96 fetched, 1 pending)`이 남는다.
   - 주 스레드를 8초 막으면 진단 읽기는 2.0초에 `no answer from the page in 2000ms`로 끝나고 원래 오류가 그대로 던져진다. 통과한 단계에서는 `page.evaluate`를 한 번도 부르지 않는다.
   - 정상 `ready()` 12회: 바꾼 뒤 75–112ms(중앙값 93ms), 기준 커밋 76–105ms(중앙값 87ms).
+- 철회 뒤 기준 커밋과의 차이(`git diff 219cece --stat -- tests/`)는 아홉 파일이다. 도우미 다섯(`helpers/startup-state.cjs` 신규, `helpers/instant-scroll.cjs`, `helpers/records-reader.cjs`, `helpers/writing-input.cjs`, `helpers/README.md`), `unified-home-browser.cjs`, 즉시 스크롤을 고른 세 검사(`notes-menu`, `publish-recovery`, `integrated-release`). 나머지 검사 파일은 기준과 같다.
+- 철회한 판에서 한 줄 변이가 다시 잡히는지 확인했다(브라우저 검사 한 번에 하나, 1분 부하 0.2–3.7).
+  - `book-manuscript-layout`의 `no-preference` 단계: `workbench-ui.js:2185`·`:2653`에서 `behavior`만 뺀 사본에서 종료 코드 1 ×3(`Auto height input must not jump the page`), 무변이 0 ×2. 기본 설정(`reduce`)은 같은 사본에서 0이다(움직임을 줄인 설정에서는 앱 CSS가 스크롤을 즉시로 만든다).
+  - `blog-user-journeys`: `home.js`의 기준 줄에서 `behavior`만 뺀 사본에서 종료 코드 1 ×3, 무변이 0 ×2.
+- 철회한 판에서 공용 도우미를 불러오는 등록 브라우저 검사 실행 202개(Docker 전용 18개 제외)를 돌렸다(동시 두 개, 1분 부하 2–8). 종료 코드 0이 200개다.
+  - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋의 검사로도 이 컨테이너에서 같은 문구로 실패한다. 원인은 브라우저 판이다. 문서가 짧아져 끌려 올라간 스크롤 뒤에 Chromium 153.0.8010.12(CI)는 `scrollend`를 내지 않고 이 컨테이너의 Chrome 158.0.8127.36은 낸다. 검사 수정과 기록은 별도 브랜치 `core6/news-wide-scroll`(`2026-12-02-news-wide-scrollend.md`)에 있다. 이 브랜치에서는 그대로 실패한다.
+  - `daily-entry`: 한 번 실패했다(부하 6.2). `m2: a connection that answers every account check after 12 seconds…`에서 계정 확인 요청이 기대보다 하나 더 기록됐다(`[36000, null, null]`). 같은 실행 묶음의 재실행과 낮은 부하 3회는 통과했고, 바쁜 반복 6개를 건 실행도 이 브랜치 2/2, 기준 검사 파일 2/2 통과다. 재현하지 못했다. 미해결로 둔다. 이 검사 파일은 기준과 같다.
+- 기본값을 시도하던 판에서 본 것 하나를 미해결로 남긴다. `writing-sync`의 `account switch rejects held draft response…`가 한 번 실패했다(부하 8.3, `page.goto: Navigation to "…/login.html?next=index.html" is interrupted by another navigation to "…/index.html"`). 다시 돌린 3회와 철회한 판의 실행은 통과했다. 로그아웃 뒤 앱의 이동과 검사의 `goto`가 겹친 것으로 보이지만 재현하지 못했다.
+- `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
+- Docker 전용 18개는 돌리지 못했다. 그중 `publish-recovery`·`integrated-release`만 기준과 다르다(`{ instantScroll: true }`).
