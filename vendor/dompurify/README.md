@@ -1,4 +1,4 @@
-# dompurify 3.4.17
+# dompurify 3.5.0
 
 The browser file is the unmodified official npm archive UMD distribution; its original path and SHA256 are in manifest.json. It is served locally, without a runtime CDN or a build step.
 
