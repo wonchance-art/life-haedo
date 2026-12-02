@@ -496,6 +496,106 @@ test('actual bundled SDK: own logout on a private page waits for the server revo
   } finally { release.resolve(); auth.dispose(); }
 });
 
+// 2026-12-02 (검수 MINOR-1): the guard above must not swallow what it was not written for. A private page still goes to
+// login.html when the session ends or changes from outside the owner's own logout: another tab logs out, another tab
+// signs in as a different account, or a SIGNED_OUT arrives after the own logout is over.
+// Two tabs of one browser: each has its own bundled SDK in a browser-like context (auth-js opens its BroadcastChannel
+// only where window and document exist) and they share one localStorage. Node's BroadcastChannel carries the SDK's
+// own cross-tab notice, so the page under test receives a real SDK event that its own signOut() did not cause.
+function browserSdk() {
+  const context = { fetch, Headers, Request, Response, URL, crypto, TextEncoder, TextDecoder, WebSocket, AbortController,
+    DOMException, setTimeout, clearTimeout, setInterval, clearInterval, atob, btoa, BroadcastChannel,
+    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+    location: { href: 'http://localhost/life.html', search: '', hash: '' }, addEventListener() {}, removeEventListener() {},
+    console: { warn() {}, log() {}, error() {}, debug() {} } };
+  context.window = context;
+  vm.runInNewContext(fs.readFileSync(require.resolve('../vendor/supabase/supabase.js'), 'utf8'), context);
+  return context.supabase;
+}
+function sharedBrowser() {
+  const exp = Math.floor(Date.now() / 1000) + 3600, accounts = [A, B], requests = [];
+  // setSession() reads the whole token, so it has the three parts of a JWT (the signature is never checked here).
+  const part = value => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
+  const token = user => part({ alg: 'HS256', typ: 'JWT' }) + '.' + part({ sub: user.id, exp }) + '.' + part('synthetic-signature');
+  const records = new Map([[SESSION_KEY, JSON.stringify({ user: A, access_token: token(A), refresh_token: 'synthetic-refresh', expires_at: exp, expires_in: 3600, token_type: 'bearer' })]]);
+  const storage = { getItem: key => records.get(key) || null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) };
+  const answer = async (input, init) => {
+    const path = new URL(input).pathname, bearer = new Headers(init?.headers).get('Authorization') || ''; requests.push(path);
+    if (path === '/auth/v1/logout') return new Response(null, { status: 204 });
+    const user = accounts.find(item => bearer === 'Bearer ' + token(item));
+    return new Response(JSON.stringify(path === '/auth/v1/user' && user ? user : { message: 'unexpected fixture request' }), { status: path === '/auth/v1/user' && user ? 200 : 400, headers: { 'Content-Type': 'application/json' } });
+  };
+  const factory = (url, key, options) => browserSdk().createClient(url, key, { ...options, global: { fetch: answer } });
+  // The page under test: a private page whose address carries a value safeNext() does not keep.
+  function privateTab() {
+    const { env, state, auth: fake } = setup({ pathname: '/life.html', search: '?section=records&junk=1' }); fake.dispose();
+    env.localStorage = storage; state.privateElement.hidden = false; state.navigations.length = 0;
+    return { state, auth: createAuth(env, { config, clientFactory: factory }) };
+  }
+  // Another tab that only holds the SDK (the same storage key and storage, no app code).
+  const sdkTab = () => factory(config.url, config.key, { auth: { flowType: 'pkce', storageKey: SESSION_KEY, detectSessionInUrl: false, storage } });
+  return { records, storage, requests, token, factory, privateTab, sdkTab };
+}
+// The cross-tab notice arrives on a later turn of the event loop: wait for its result, with a bound.
+async function reached(check, label) {
+  for (let turn = 0; turn < 400; turn++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
+  assert.fail(label);
+}
+const LOGIN_FROM_RECORDS = 'login.html?next=life.html%3Fsection%3Drecords';
+
+test('actual bundled SDK: another tab logging out sends a private page to login.html with its safe address', async () => {
+  assert.equal('login.html?next=' + encodeURIComponent(safeNext('life.html?section=records&junk=1')), LOGIN_FROM_RECORDS);
+  const browser = sharedBrowser(), page = browser.privateTab();
+  const other = setup({ pathname: '/index.html', publicHome: true }); other.auth.dispose(); other.env.localStorage = browser.storage; other.state.navigations.length = 0;
+  const otherTab = createAuth(other.env, { config, clientFactory: browser.factory });
+  try {
+    assert.equal((await page.auth.verify()).id, A.id); assert.equal((await otherTab.verify()).id, A.id);
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual(page.state.navigations, [], 'another tab opening with the same account moves nothing');
+    assert.equal(page.auth.getAccount().userId, A.id); assert.equal(page.state.privateElement.hidden, false);
+    await otherTab.signOut(); assert.deepEqual(other.state.navigations, ['index.html']);
+    await reached(() => page.state.navigations.length > 0, 'the private page never left for login.html after another tab logged out');
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual([...new Set(page.state.navigations)], [LOGIN_FROM_RECORDS], 'only login.html, with the address safeNext() keeps');
+    assert.equal(page.auth.getAccount(), null); assert.equal(page.auth.user, null); assert.equal(page.state.privateElement.hidden, true);
+    assert.equal(browser.records.has(SESSION_KEY), false);
+  } finally { page.auth.dispose(); otherTab.dispose(); }
+});
+
+test('actual bundled SDK: another account signing in from another tab sends a private page to login.html', async () => {
+  const browser = sharedBrowser(), page = browser.privateTab(), otherTab = browser.sdkTab();
+  try {
+    assert.equal((await page.auth.verify()).id, A.id); await otherTab.auth.getSession();
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual(page.state.navigations, []); assert.equal(page.auth.getAccount().userId, A.id);
+    const switched = await otherTab.auth.setSession({ access_token: browser.token(B), refresh_token: 'synthetic-refresh-b' });
+    assert.equal(switched.error, null); assert.equal(switched.data.user.id, B.id);
+    assert.equal(JSON.parse(browser.records.get(SESSION_KEY)).user.id, B.id, 'the shared session now belongs to the other account');
+    await reached(() => page.state.navigations.length > 0, 'the private page never left for login.html after the account changed');
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual([...new Set(page.state.navigations)], [LOGIN_FROM_RECORDS]);
+    assert.equal(page.auth.getAccount(), null, 'the earlier account is not shown as the other one'); assert.equal(page.auth.user, null);
+    assert.equal(page.state.privateElement.hidden, true);
+  } finally { page.auth.dispose(); await otherTab.auth.dispose(); }
+});
+
+test('actual bundled SDK: a SIGNED_OUT that arrives after the own logout is over sends a private page to login.html again', async () => {
+  const browser = sharedBrowser(), page = browser.privateTab(), otherTab = browser.sdkTab();
+  try {
+    assert.equal((await page.auth.verify()).id, A.id); await otherTab.auth.getSession();
+    for (let turn = 0; turn < 10; turn++) await tick();
+    await page.auth.signOut();
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual(page.state.navigations, ['index.html'], 'the own logout goes to the public home only');
+    assert.equal(browser.requests.filter(path => path === '/auth/v1/logout').length, 1);
+    const later = await otherTab.auth.signOut({ scope: 'local' }); assert.equal(later.error, null);
+    await reached(() => page.state.navigations.length > 1, 'the guard of the own logout stayed on after it was over');
+    for (let turn = 0; turn < 10; turn++) await tick();
+    assert.deepEqual([...new Set(page.state.navigations.slice(1))], [LOGIN_FROM_RECORDS]);
+    assert.equal(page.auth.getAccount(), null); assert.equal(browser.records.get(LOGOUT_KEY), '1');
+  } finally { page.auth.dispose(); await otherTab.auth.dispose(); }
+});
+
 // W4 (2026-11-02): a verification scope shares one server check across one
 // bounded unit of work. These cases pin every condition that discards it.
 const serverChecks = state => state.calls.filter(name => name === 'getUser').length;
