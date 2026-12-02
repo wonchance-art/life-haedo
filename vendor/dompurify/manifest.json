@@ -1,10 +1,10 @@
 {
   "name": "dompurify",
-  "version": "3.4.17",
+  "version": "3.5.0",
   "source": "Official npm registry tarball; no code rebuilt",
-  "archiveURL": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz",
+  "archiveURL": "https://registry.npmjs.org/dompurify/-/dompurify-3.5.0.tgz",
   "originalRuntimePath": "package/dist/purify.min.js",
-  "confirmedAt": "2026-10-22T03:16:12.959728+00:00",
+  "confirmedAt": "2026-12-02T06:44:29+00:00",
   "currentOfficialPointers": {
     "markdownItTag": {
       "url": "https://api.github.com/repos/markdown-it/markdown-it/git/ref/tags/15.0.3",
@@ -20,18 +20,18 @@
     },
     "DOMPurifyRelease": {
       "url": "https://api.github.com/repos/cure53/DOMPurify/releases/latest",
-      "version": "3.4.17",
+      "version": "3.5.0",
       "commit": null,
-      "publishedAt": "2026-10-12T12:37:20Z"
+      "publishedAt": "2026-11-22T13:34:56Z"
     }
   },
   "packages": [
     {
       "name": "dompurify",
-      "version": "3.4.17",
+      "version": "3.5.0",
       "license": "(MPL-2.0 OR Apache-2.0)",
-      "archiveSHA256": "056cbdae276897208b88c21d1d779adfa09ad7be488a2f510a28e900d3bbffe7",
-      "archiveIntegrity": "sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==",
+      "archiveSHA256": "faa5f2bfe2814384b83d6edb4ed66812fbfdb2a654b4d59edd4b12304058ec20",
+      "archiveIntegrity": "sha512-LYC0ZkE8P1V42JsRYTwMdme/2ET8SpOc5AA2eOFjP/IadvRd2fwiT4TVz5vkfy0XUx12aS2UaRkTnfVPNOv9vw==",
       "licenseFiles": [
         "package/LICENSE",
         "package/src/license_header",
@@ -40,12 +40,13 @@
       "runtimeFiles": [
         "vendor/dompurify/purify.min.js"
       ],
-      "advisoryURL": "https://api.github.com/advisories?ecosystem=npm&affects=dompurify%403.4.17&per_page=100",
-      "advisoryCount": 0,
-      "advisories": []
+      "advisoryURL": "https://api.github.com/advisories?ecosystem=npm&affects=dompurify%403.5.0&per_page=100",
+      "advisoryCount": null,
+      "advisories": [],
+      "advisoryCheck": "2026-12-02: the GitHub advisory API query above could not be run from the refresh session (HTTP 403), so advisoryCount is null, not zero. Checked instead: the repository Security tab, first page (10 newest; GHSA-hrxw-jjj6-2g2j is patched in 3.5.0 and GHSA-qm7q-q8h9-jg8q in 3.4.18), and an OSV query for dompurify 3.5.0 (no records). Neither is a full security guarantee."
     }
   ],
-  "scope": "Exact official browser bundle bytes and licenses preserved. Markdown-it dependency versions checked against pinned upstream package-lock; argparse is package CLI-only and its notice is conservatively retained. Exact-version GitHub advisory queries have no returned records; this is not a full security guarantee.",
+  "scope": "Exact official browser bundle bytes and licenses preserved. The archive was checked against the registry dist.integrity (sha512) and shasum before the file was copied out. Markdown-it pointers were re-read from the npm registry on the confirmation date. See packages[].advisoryCheck for what the advisory lookup covers; this is not a full security guarantee.",
   "files": [
     {
       "path": "LICENSE",
@@ -59,8 +60,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 349,
-      "sha256": "546a7af788e0beac7bccd73e2749f8c9256e2ea5993c48beff2f825d53e77925"
+      "bytes": 348,
+      "sha256": "5ea432007cc8842e32cc848e55adc93d7a2700fb6321584c6fdf449f1affdaf2"
     },
     {
       "path": "license_header",
@@ -69,8 +70,8 @@
     },
     {
       "path": "purify.min.js",
-      "bytes": 29828,
-      "sha256": "cd37898f9782adf54820c413191b5691803f0f137c799d6edcfd38523b4c2c31"
+      "bytes": 30839,
+      "sha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67"
     }
   ]
 }

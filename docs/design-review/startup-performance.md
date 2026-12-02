@@ -59,7 +59,7 @@
 - [MDN Cache-Control](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control#stale-while-revalidate): 기존 내용을 보여주며 재검증하는 원칙을 참고한다. 이번 앱의 계정별 IndexedDB와 동기화 조정은 HTTP 캐시 지시어 자체가 아니며, 개인 응답을 공용 CDN/서비스워커 캐시에 넣는 근거로 쓰지 않는다.
 - [Supabase getUser](https://supabase.com/docs/reference/javascript/auth-getuser), [getSession](https://supabase.com/docs/reference/javascript/auth-getsession), [getClaims](https://supabase.com/docs/reference/javascript/auth-getclaims), [공식 변경 목록](https://supabase.com/changelog.md): 서버의 현재 사용자 확인·저장 세션 조회·JWT 서명 검증을 구분한다. 인증 담당의 현재 문서 확인과 실제 동봉 SDK 검토를 함께 따른다.
 
-기존 [Supabase JS 2.117.2](../../vendor/supabase/README.md)(MIT)와 [idb 8.0.3](../../vendor/idb/README.md)(ISC), 기존 CAS·outbox·공개 읽기·native Performance API를 재사용한다. 이 버전 표기는 저장소에 고정된 배포본이며 최신 버전 주장이나 SDK 업그레이드 결정이 아니다. 이번에 필요한 것은 현재 초기화/조회 순서의 개선이므로 별도 상태 관리·캐시·복제 라이브러리를 추가하면 이전·계정 격리·오프라인 검수 부담이 커진다. 새 의존성 도입보다 기존 검증된 모델의 작은 순서 변경을 먼저 측정한다.
+기존 [Supabase JS 2.117.2](../../vendor/supabase/README.md)(MIT, 2026-12-02부터 2.119.2)와 [idb 8.0.3](../../vendor/idb/README.md)(ISC), 기존 CAS·outbox·공개 읽기·native Performance API를 재사용한다. 이 버전 표기는 저장소에 고정된 배포본이며 최신 버전 주장이나 SDK 업그레이드 결정이 아니다. 이번에 필요한 것은 현재 초기화/조회 순서의 개선이므로 별도 상태 관리·캐시·복제 라이브러리를 추가하면 이전·계정 격리·오프라인 검수 부담이 커진다. 새 의존성 도입보다 기존 검증된 모델의 작은 순서 변경을 먼저 측정한다.
 
 ## 실제 결과
 
@@ -269,7 +269,7 @@ V8 샘플의 구간별 비중이다(셸 전 / 셸→20행).
   - 아래 전후 비교는 수정 전과 수정 후 모두 이 판으로 다시 쟀다. 이전 표(PR183·185)의 숫자와 섞지 않는다.
   - 보고서의 `animationsSeen`도 의미가 바뀌었다. 지금은 목록 준비 뒤에 동시에 돈 애니메이션 수의 최댓값이다. 이전에는 셸이 뜬 뒤부터 쟀으므로 PR183·185의 값과 비교할 수 없다.
 - **진행 중 사진 전송 중단(`blog-remote.js`):** 계정 전환이나 dispose 때 `cancel()`이 진행 중 내려받기도 abort한다.
-  - 동봉 storage-js 2.117.2의 `download(path, options, parameters)`는 세 번째 인자를 GET fetch 설정에 넘긴다.
+  - 동봉 storage-js의 `download(path, options, parameters)`는 세 번째 인자를 GET fetch 설정에 넘긴다(2.117.2에서 확인, 2.119.2에서 다시 확인).
   - 취소는 `request_cancelled`로 조용히 끝난다. 글에 오류나 재시도 대기를 남기지 않고, 다음 주기에 다시 받는다.
 
 **하지 않은 것**

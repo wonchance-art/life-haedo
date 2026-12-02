@@ -229,6 +229,60 @@ async function main() {
       report.observations.push({ rendererNegativeControls: results });
     });
 
+    // 2026-12-02 (DOMPurify 3.5.0): markdown-it runs with html:false, so the cases above never hand raw markup to the
+    // sanitizer. This check reads the settings the reader really passes and gives the bundled sanitizer hostile markup
+    // directly. It also ties the served file to the version recorded in vendor/dompurify/manifest.json.
+    await check('the bundled sanitizer removes hostile markup under the settings the reader passes', async ({ page }) => {
+      await records(page);
+      const manifest = JSON.parse(await fs.readFile(path.resolve(__dirname, '../vendor/dompurify/manifest.json'), 'utf8'));
+      const served = await fs.readFile(path.resolve(__dirname, '../vendor/dompurify/purify.min.js'));
+      assert.equal(sha(served), manifest.files.find(file => file.path === 'purify.min.js').sha256, 'The served sanitizer is the file the manifest records');
+      const hostile = [
+        '<script>globalThis.__obsidianMarkupExecuted=true</script><p>익명 본문 1</p>',
+        '<img src="x" onerror="globalThis.__obsidianMarkupExecuted=true"><p onclick="globalThis.__obsidianMarkupExecuted=true" id="a" name="b" style="color:red" class="c" data-x="1" aria-label="l">익명 본문 2</p>',
+        '<p><a href="javascript:globalThis.__obsidianMarkupExecuted=true">링크 1</a> <a href="JaVaScRiPt:alert(1)">링크 2</a> <a href="&#106;avascript:alert(1)">링크 3</a> <a href=" javascript:alert(1)">링크 4</a> <a href="data:text/html,x">링크 5</a> <a href="vbscript:x">링크 6</a></p>',
+        '<form action="https://example.invalid/collect"><input name="attributes"><button formaction="javascript:alert(1)">보내기</button></form><p>익명 본문 3</p>',
+        '<svg onload="globalThis.__obsidianMarkupExecuted=true"><script>globalThis.__obsidianMarkupExecuted=true</script></svg><math><mi xlink:href="javascript:alert(1)">x</mi></math><p>익명 본문 4</p>',
+        '<template><script>globalThis.__obsidianMarkupExecuted=true</script><p>틀 안</p></template><p>익명 본문 5</p>',
+        '<iframe srcdoc="<script>globalThis.__obsidianMarkupExecuted=true</script>"></iframe><video src="x" onerror="globalThis.__obsidianMarkupExecuted=true"><source src="x"></video><audio src="x"></audio><style>p{background:url(https://example.invalid/t)}</style><p>익명 본문 6</p>',
+        '<form><math><mtext></form><form><mglyph><style></math><img src onerror="globalThis.__obsidianMarkupExecuted=true">',
+        '<details open ontoggle="globalThis.__obsidianMarkupExecuted=true"><summary>속성</summary>익명 본문 7</details>'
+      ];
+      const readable = ['익명 본문 1', '익명 본문 2', '링크 1', '익명 본문 3', '익명 본문 4', '익명 본문 5', '익명 본문 6', null, '익명 본문 7'];
+      assert.equal(readable.length, hostile.length);
+      const kept = '<p data-source-block="0"><a href="https://example.invalid/anonymous" target="_blank" rel="noopener noreferrer">익명 링크</a> <strong>굵게</strong></p><ol start="3" data-source-block="1"><li>셋째</li></ol>';
+      const facts = await page.evaluate(({ hostile, kept }) => {
+        const purifier = globalThis.DOMPurify, original = purifier.sanitize; let settings = null, calls = 0;
+        purifier.sanitize = function (html, config) { calls++; settings = config; return original.apply(this, arguments); };
+        let rendered; try { rendered = HaedoLife.SourceMarkdown.render(document, '# 익명 제목\n'); } finally { purifier.sanitize = original; }
+        const holder = document.createElement('section'); holder.hidden = true; document.body.append(holder);
+        try {
+          const run = html => {
+            const fragment = purifier.sanitize(html, { ...settings }), host = document.createElement('div'), type = fragment?.nodeType; host.append(fragment); holder.append(host);
+            const nodes = [...host.querySelectorAll('*')];
+            return { type, html: host.innerHTML, text: host.textContent,
+              tags: [...new Set(nodes.map(node => node.localName))].filter(tag => !settings.ALLOWED_TAGS.includes(tag)),
+              attributes: [...new Set(nodes.flatMap(node => [...node.attributes].map(attribute => attribute.name)))].filter(name => !settings.ALLOWED_ATTR.includes(name)),
+              links: nodes.filter(node => node.localName === 'a' && node.hasAttribute('href')).map(node => node.protocol) };
+          };
+          return { version: purifier.version, calls, renderedFormatted: rendered.formatted, settingsKeys: settings && Object.keys(settings).sort(), hostile: hostile.map(run), kept: run(kept) };
+        } finally { holder.remove(); }
+      }, { hostile, kept });
+      assert.equal(facts.version, manifest.version, 'The running sanitizer reports the version the manifest records');
+      assert.equal(facts.calls, 1); assert.equal(facts.renderedFormatted, true);
+      assert.deepEqual(facts.settingsKeys, ['ALLOWED_ATTR', 'ALLOWED_TAGS', 'ALLOW_ARIA_ATTR', 'ALLOW_DATA_ATTR', 'FORBID_ATTR', 'FORBID_TAGS', 'RETURN_DOM_FRAGMENT', 'SANITIZE_DOM']);
+      for (let n = 0; n < hostile.length; n++) {
+        const value = facts.hostile[n], name = 'hostile sample ' + (n + 1) + ': ' + value.html;
+        assert.equal(value.type, 11, name); assert.deepEqual(value.tags, [], name); assert.deepEqual(value.attributes, [], name); assert.deepEqual(value.links, [], name);
+        assert.equal(/__obsidianMarkupExecuted|javascript:|<script|onerror|onload|onclick|ontoggle/i.test(value.html), false, name);
+      }
+      readable.forEach((text, n) => { if (text) assert.ok(facts.hostile[n].text.includes(text), 'Ordinary text next to hostile sample ' + (n + 1) + ' stays readable: ' + text); });
+      assert.equal(facts.kept.html, kept, 'Allowed tags, safe links, list start and block anchors pass unchanged');
+      assert.deepEqual(facts.kept.links, ['https:']);
+      assert.equal(await page.evaluate(() => globalThis.__obsidianMarkupExecuted === true), false);
+      report.observations.push({ sanitizerDirect: { version: facts.version, hostile: facts.hostile.map(value => value.html), kept: facts.kept.html } });
+    });
+
     await check('property strings stay inert while native disclosure retains focus and fits three viewport widths', async ({ page }) => {
       const f = await importMarkdown(page), before = (await snapshot(page)).bundle; await safeProjection(page);
       const panel = page.locator('#lifeSourceText details.source-properties'), summary = panel.locator(':scope > summary');

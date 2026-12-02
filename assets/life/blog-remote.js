@@ -300,7 +300,7 @@
     }
     // A transfer in progress is aborted by an account change or dispose (cancel), like the RPCs
     // (2026-11-04: before, up to six started photo downloads ran to the end and were then thrown away).
-    // The bundled storage-js (2.117.2) passes download()'s third argument into the GET fetch options.
+    // The bundled storage-js (2.119.2, as 2.117.2 did) passes download()'s third argument into the GET fetch options.
     async function downloadAsset(asset) {
       const context = capture(); guard(context);
       if (asset?.bucket !== BUCKET || typeof asset.path !== 'string' || !asset.path.startsWith(context.userId + '/')) throw fault('invalid_remote_data');

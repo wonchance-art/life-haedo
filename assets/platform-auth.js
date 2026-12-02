@@ -105,7 +105,7 @@
     const sdkFactory = options.clientFactory || env.supabase?.createClient;
     const ready = validConfig(input, location.hostname) && typeof sdkFactory === 'function';
     const config = ready ? Object.freeze({ url: new URL(input.url).origin, key: input.key }) : null;
-    let user = null, session = null, epoch = 0, observedId, closed = false, locallyBlocked = false, signingOut = false, logoutPromise = null, pendingUser = null, parked = false;
+    let user = null, session = null, epoch = 0, observedId, closed = false, locallyBlocked = false, signingOut = false, ownLogout = false, logoutPromise = null, pendingUser = null, parked = false;
     // The page's opening (see beginStartup); null outside it.
     let startupScope = null;
     const now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -199,7 +199,10 @@
       const id = next?.user?.id || null;
       if (name === 'SIGNED_OUT' || (observedId !== undefined && observedId !== id) || (user && user.id !== id)) {
         invalidate();
-        if (privatePages.has(location.pathname?.split('/').pop())) location.replace?.('login.html?next=' + encodeURIComponent(safeNext(location.pathname.split('/').pop() + (location.search || ''))));
+        // The owner's own logout goes to index.html when it is done (see signOut). The SDK may send SIGNED_OUT
+        // before it asks the server to revoke (auth-js 2.119: scope 'local' removes the session first), so
+        // leaving for login.html here would cut that request short and the page would never reach index.html.
+        if (!ownLogout && privatePages.has(location.pathname?.split('/').pop())) location.replace?.('login.html?next=' + encodeURIComponent(safeNext(location.pathname.split('/').pop() + (location.search || ''))));
       } else if (next && user?.id === id) session = next;
       observedId = id;
     }).data.subscription;
@@ -365,22 +368,26 @@
     async function signOut() {
       if (logoutPromise) return logoutPromise;
       const pending = (async () => {
-        invalidate(); locallyBlocked = true;
-        let persistError = false;
-        try { backingStorage?.setItem(LOGOUT_KEY, '1'); if (!backingStorage) persistError = true; } catch (_) { persistError = true; }
-        // The SDK may read the old session for normal online server revocation, while
-        // the app is already blocked and any refresh write is suppressed.
-        signingOut = true;
-        try { if (client) await client.auth.signOut({ scope: 'local' }); } catch (_) {}
-        finally {
-          signingOut = false;
-          // An expired/offline refresh can return before SDK cleanup. Its supported
-          // storage adapter now reports no session; a second public signOut clears
-          // session/PKCE keys and broadcasts without requiring a network refresh.
-          try { if (client && persistedBlock()) await client.auth.signOut({ scope: 'local' }); } catch (_) {}
-        }
-        location.replace?.('index.html');
-        if (persistError) throw fault('storage_unavailable');
+        // From here to the move to index.html, SIGNED_OUT does not send a private page to login.html.
+        ownLogout = true;
+        try {
+          invalidate(); locallyBlocked = true;
+          let persistError = false;
+          try { backingStorage?.setItem(LOGOUT_KEY, '1'); if (!backingStorage) persistError = true; } catch (_) { persistError = true; }
+          // The SDK may read the old session for normal online server revocation, while
+          // the app is already blocked and any refresh write is suppressed.
+          signingOut = true;
+          try { if (client) await client.auth.signOut({ scope: 'local' }); } catch (_) {}
+          finally {
+            signingOut = false;
+            // An expired/offline refresh can return before SDK cleanup. Its supported
+            // storage adapter now reports no session; a second public signOut clears
+            // session/PKCE keys and broadcasts without requiring a network refresh.
+            try { if (client && persistedBlock()) await client.auth.signOut({ scope: 'local' }); } catch (_) {}
+          }
+          location.replace?.('index.html');
+          if (persistError) throw fault('storage_unavailable');
+        } finally { ownLogout = false; }
       })();
       logoutPromise = pending;
       try { return await pending; } finally { if (logoutPromise === pending) logoutPromise = null; }
