@@ -18,6 +18,9 @@
 //  - The top document only: the page that Playwright scrolls is the top one. A frame is left exactly as the
 //    app made it (the book print preview is a sandboxed document; a listener added there is a blocked script
 //    that the suites count as a console error).
+//  - Not applied to a popup that keeps its opener (window.open of an empty page, a blob or a same-origin address):
+//    Chromium reuses the first about:blank Window, where an init script runs once. The style attribute had the
+//    same gap. A new tab opened without an opener gets it.
 async function instantScroll(context) {
   await context.addInitScript(() => {
     if (window.top !== window) return;

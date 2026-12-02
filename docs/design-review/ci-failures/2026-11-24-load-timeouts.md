@@ -160,12 +160,14 @@ page.waitForFunction: Timeout 15000ms exceeded.
 | `text "홈을 여는 중입니다."`, `Shell no` | 셸이 시작되지 않았다. `readyState loading`이고 `scripts parsed so far`가 158보다 작으면 스크립트 실행 중이다(1절의 CPU 부족과 같은 모양) | `scripts`의 `pending`이 0이 아니면 받지 못한 파일이 있다 |
 | `text "로그인을 확인하고 있습니다."` | 인증 확인이 끝나지 않았다 | 변화 기록에 이 문구만 있으면 한 번의 확인이 그동안 답을 받지 못했다. 가짜 인증 서버 쪽 요청 기록을 본다 |
 | `text "계정 자료를 확인하고 있습니다."` | 인증은 끝났고 계정 자료 준비에서 멈췄다 | IndexedDB 열기·계정 문서 읽기 |
-| `role=alert`, `다시 확인 button` | 확인이 실패했다 | 변화 기록의 `alert`가 여러 번이면 자동 재시도(2·5·15초)가 돌았다. 2절의 "15초를 넘을 수 있는 경로"가 이것이다 |
-| `#lifeStartup hidden`, `#lifeApp shown`, `Shell.storage yes` | 읽는 순간에는 조건이 참이다. 제한시간 직후에 준비가 끝났다 | 변화 기록의 `hidden` 시각을 `failed after`와 견준다. 원래 실패 직후 화면에 자료 화면이 떠 있던 것과 같은 모양이다 |
+| `role=alert`, `다시 확인 button` | 확인이 실패했다 | 2절의 "15초를 넘을 수 있는 경로"가 이것이다. 변화 기록의 `alert`가 한 번이어도 자동 재시도(2·5·15초)는 돌았을 수 있다. 시간 재시도는 `#lifeStartup`을 바꾸지 않는다(`assets/life/shell.js`). 재시도 횟수는 가짜 인증 서버가 받은 요청 수로 센다(검수 탐침: `auth/v1/user` 4회에 기록은 `status → alert` 한 건) |
+| `#lifeStartup hidden`, `#lifeApp shown`, `Shell.storage yes` | 읽는 순간에는 조건이 참이다. 제한시간 직후에 준비가 끝났다 | 변화 기록의 `hidden` 시각을 `read at`과 견준다. 두 값은 탐색 시작부터 센다. `failed after`는 `ready()`를 부른 때부터 세므로 직접 견주지 않는다. 원래 실패 직후 화면에 자료 화면이 떠 있던 것과 같은 모양이다 |
 | `no answer from the page in 2000ms` | 주 스레드가 2초 동안 답하지 않았다 | 긴 작업이나 CPU 부족. 부하 기록을 함께 본다 |
 | `the page could not be read: …` | 페이지나 맥락이 닫혔거나 이동 중이다 | 그 줄의 원래 오류 |
 
-- `Address`는 질의 이름만 남긴다. 값은 앱의 화면 항목(`section`·`view`·`compose`·`unit`·`date`·`tab`·`mode`)만 보이고 나머지는 `…`로 적는다. `#` 뒤는 짧은 이름일 때만 보인다.
+- `Address`는 질의 이름만 남긴다. 값은 앱의 화면 항목(`section`·`view`·`compose`·`unit`·`date`·`tab`·`mode`)만 보이고 나머지는 `…`로 적는다. `#` 뒤는 항상 `#…`로 적는다.
+  - 한계: 호스트와 경로는 그대로 나온다. 화면 항목의 짧은 값(글자·숫자·`.`·`_`·`-`, 40자까지)도 그대로 나온다. `#lifeStartup` 문구는 앱이 쓴 그대로라 실패 사유(`error.message`)가 들어갈 수 있다. 검사는 익명 샘플만 쓴다.
+- 변화 기록은 `DOMContentLoaded`부터 감시한다. 그 전의 문구 변화는 남지 않고, 첫 항목의 시각은 변화 시각이 아니라 감시를 시작한 시각이다.
 - `account-library` 멈춤에 대해서는 다음과 같다.
   - `captureThree`의 `evaluateAll`에서 다시 멈추면 기존 `stall-watch` 문구(`Main thread: answers` 또는 `no answer in 3000ms`)가 나온다. 이번에 바꾸지 않았다.
   - `ready()`·`shellReady()`의 대기에서 멈춰 제한시간에 걸리면 위 단락이 붙는다.

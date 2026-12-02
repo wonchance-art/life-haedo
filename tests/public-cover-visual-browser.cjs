@@ -24,7 +24,10 @@ async function main() {
     scope: 'Real owner UI/SDK/IndexedDB and isolated existing PostgreSQL RPCs; synthetic Auth/Storage/Edge and deliberately failed target-read HTTP only. Viewport and CompositionEvent simulation, not Apple/native IME/Google OAuth or production/deployment.' };
   const contexts = []; let page, visitor, heldRelease = null, failures = false;
   async function context(name, account) {
-    const ctx = await makeContext(browser, server, name, account, { viewport: { width: 820, height: 1000 } }); contexts.push(ctx);
+    // smoothScroll: this suite runs only with the PostgreSQL container (CI), so the 2026-12-02 sweep that sorted the
+    // suites by an app without its instant scrolls could not run it. It keeps what it had on main: the page's real
+    // smooth scrolling (makeContext in unified-home-browser.cjs scrolls at once by default).
+    const ctx = await makeContext(browser, server, name, account, { viewport: { width: 820, height: 1000 }, smoothScroll: true }); contexts.push(ctx);
     await ctx.route('**/*', route => {
       if ([new URL(base).origin, cloud].includes(new URL(route.request().url()).origin)) return route.fallback();
       report.external.push(route.request().url()); return route.abort();

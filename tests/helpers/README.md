@@ -61,5 +61,14 @@ captures are browser evidence, not real mobile-device or OS file-save tests.
   `Startup state when ready() failed after …ms:` (`startup-state.cjs`): the address without query values, the app's own
   startup notice `#lifeStartup` and its earlier changes, which part of the condition was missing, `readyState` and the
   scripts parsed and fetched so far. The read is limited to 2s and is made only after a failure.
+  - The changes are watched from `DOMContentLoaded`: the first entry's time is when the watch began, and an earlier
+    wording is not recorded. Times count from the navigation (compare them with `read at`, not with `failed after`).
+  - Only a changed notice is an entry. The app's timed retries leave the notice as it is, so one `alert` can stand for
+    several tries: count the requests the fake auth server got.
+  - The address shows host and path, the names of query fields, short values of the app's screen fields
+    (`section`, `view`, `compose`, `unit`, `date`, `tab`, `mode`) and `#…` for any fragment. The notice's text is the
+    app's own and can include an error's message.
+- The instant-scroll sheet is not applied to a popup that keeps its opener (`window.open`); a tab without an opener
+  gets it.
 - Entry helpers that navigate (`records-reader.cjs` `suite.open`·`list`, `writing-input.cjs` `home`) give a failed
   `page.goto` the same paragraph. Suites that call `page.goto` themselves are unchanged.

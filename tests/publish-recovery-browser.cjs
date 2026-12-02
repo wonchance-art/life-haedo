@@ -70,6 +70,8 @@ async function main() {
   async function device(name, account = accounts.a, { width = 1440, height = 1000 } = {}) {
     const context = await makeContext(browser, server, name, account, { viewport: { width, height } }); contexts.push(context);
     // Every click below lands where Playwright aimed it: the shared makeContext scrolls at once (tests/helpers/instant-scroll.cjs).
+    // On main this suite already scrolled at once in every context made here (its own instantScroll call), so the default
+    // keeps the same contexts instant and none is added. It runs only with the PostgreSQL container (CI).
     await context.route('**/*', route => {
       const origin = new URL(route.request().url()).origin;
       if ([new URL(base).origin, cloud].includes(origin)) return route.fallback();

@@ -12,10 +12,20 @@
  * - The read is one page.evaluate raced with a 2s timer, so a page whose main thread is stuck or that is gone ends
  *   the read ("no answer") instead of holding the failure. The read itself never throws.
  * - startupTrail(context): an init script that keeps the changes of #lifeStartup (time, role, text, 다시 확인 shown)
- *   so the error can tell "still checking the login" from "the check failed and was tried again". It is kept on the
+ *   so the error can tell "still checking the login" from "the check failed and the notice changed". It is kept on the
  *   document under a symbol, not as a page global (structure-baseline-browser lists the page's globals).
+ *   Limits of the trail (independent review 2026-12-02):
+ *   - The watch starts at DOMContentLoaded. What the notice said before that is not recorded, and the first entry's
+ *     time is when the watch began, not when the notice last changed.
+ *   - Only changes of the notice are recorded. The app's timed retries (2s, 5s, 15s) keep the same notice on screen, so
+ *     one `alert` entry does not mean one try: count the requests the fake auth server received.
+ *   - Times are milliseconds since the navigation; "failed after" counts from the start of the wait. Compare a trail
+ *     time with "read at", not with "failed after".
  * - The address is given without what a query or fragment may carry (OAuth code, tokens): names of query fields stay,
- *   their values only for the app's own screen fields. */
+ *   their values only for the app's own screen fields, and a fragment only as `#…`.
+ *   Limits: host and path are printed as they are, and so is a short value (letters, digits, `.`, `_`, `-`, up to 40) of
+ *   a screen field (section, view, compose, unit, date, tab, mode). The #lifeStartup text is the app's own wording and
+ *   can carry an error's message (shell.js shows the reason of a failed check). Anonymous fixtures only, as everywhere. */
 'use strict';
 const READ_LIMIT = 2000, TRAIL_KEY = 'haedo.test.startupTrail';
 const SCREEN_FIELDS = new Set(['section', 'view', 'compose', 'unit', 'date', 'tab', 'mode']);
@@ -26,7 +36,8 @@ function safeAddress(value) {
   try { url = new URL(value); } catch (_) { return String(value || '').split(/[?#]/)[0] || '(none)'; }
   if (!/^https?:$/.test(url.protocol)) return url.protocol + (url.protocol === 'about:' ? url.pathname : '…');
   const fields = [...url.searchParams].map(([name, field]) => SAFE_VALUE.test(name) ? name + '=' + (SCREEN_FIELDS.has(name) && SAFE_VALUE.test(field) ? field : '…') : '…');
-  return url.origin + url.pathname + (fields.length ? '?' + fields.join('&') : '') + (url.hash.length > 1 ? (/^#[\w-]{1,40}$/.test(url.hash) ? url.hash : '#…') : '');
+  // A fragment is never printed: the app keeps screen names there, but also keys (cover.html) and OAuth answers.
+  return url.origin + url.pathname + (fields.length ? '?' + fields.join('&') : '') + (url.hash.length > 1 ? '#…' : '');
 }
 
 async function startupTrail(context) {

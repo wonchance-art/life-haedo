@@ -46,6 +46,8 @@ async function main(){
  const writeReport=()=>fs.writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
  // Instant scrolling (step 1 .mw-candidate-version timeout, d3279bd) now comes from the shared makeContext
  // (tests/helpers/instant-scroll.cjs), for the signed-in devices and the anonymous visitor alike.
+ // On main every context made by device() already scrolled at once (the same init script stood here), so the default
+ // keeps the same contexts instant and none is added. It runs only with the PostgreSQL container (CI).
  async function device(name,account=accounts.a){const context=await makeContext(browser,server,name,account,{viewport:{width:1440,height:1000}});
   contexts.push(context);context.on('page',p=>{p.setDefaultTimeout(25000);p.on('pageerror',e=>report.pageErrors.push(e.message));p.__log=[];p.on('console',m=>{p.__log.push(m.type()+': '+m.text().slice(0,300));if(p.__log.length>60)p.__log.shift();});p.on('console',m=>{if(m.type()!=='error')return;if(m.location().url.startsWith(cloud)&&/Failed to load resource:.*(?:ERR_FAILED|404|503)/.test(m.text()))report.expectedErrors++;else report.consoleErrors.push(m.text());});});
   await routes.install(context,name);

@@ -113,7 +113,10 @@ async function main() {
       if (e.location().url.startsWith(cloud + '/functions/v1/haedo-blog-media') && /404/.test(e.text())) report.expectedErrors++; else report.consoleErrors.push(e.text()); });
   }
   async function device(name, account = accounts.a) {
-    const context = await makeContext(browser, server, name, account, { viewport: { width: 1440, height: 1000 } }); contexts.push(context);
+    // smoothScroll: this suite runs only with the PostgreSQL container (CI), so the 2026-12-02 sweep that sorted the
+    // suites by an app without its instant scrolls could not run it. It keeps what it had on main: the page's real
+    // smooth scrolling (makeContext in unified-home-browser.cjs scrolls at once by default).
+    const context = await makeContext(browser, server, name, account, { viewport: { width: 1440, height: 1000 }, smoothScroll: true }); contexts.push(context);
     context.on('page', observe);
     await context.route(/\/assets\/life\/(?:workbench-ui|storage|material-writing|material-writing-sources)\.js$/, async route => {
       const response = await route.fetch(), bytes = await response.body(); report.sourceLoads.push({ device: name, path: new URL(route.request().url()).pathname, sha256: digest(bytes) }); await route.fulfill({ response, body: bytes });
