@@ -137,7 +137,9 @@ async function main() {
       assert.ok(state.waited >= LOGOUT_LIMIT_MS && state.waited < AT_THE_LIMIT, 'left at the limit (' + state.waited + 'ms)');
       assert.deepEqual(state.leftWith, { session: false, marker: '1', page: 'life.html' }, 'the cleanup removed the stored session before the page left');
       assert.deepEqual(visited, ['index.html']);
-      assert.equal(server.requests.filter(request => request.kind === 'logout').length, 0, 'no revoke could be sent: the server session ends by itself');
+      // Past the limit the server revoke is left out (here) or dropped (a stalled revoke). This device keeps no
+      // token; when the session ends on the server is up to the project's own session settings, not to this page.
+      assert.equal(server.requests.filter(request => request.kind === 'logout').length, 0, 'no revoke was sent: the logout did not wait for the refresh it needed');
       // The refresh is answered after the page has gone: nothing comes back.
       for (const route of refresh.held) await route.fallback().catch(() => {});
       await page.reload(); await shellReady(page); await page.waitForFunction(() => !document.querySelector('#lifeWelcome').hidden);

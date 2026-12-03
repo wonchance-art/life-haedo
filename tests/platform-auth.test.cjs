@@ -1452,14 +1452,16 @@ test('logout limit: a logout given up at the limit does not erase or announce ov
 });
 
 // The same with the bundled SDK, whose requests go through the module's own fetch (the revoke carries its signal).
-function limitedSdkPage(answer, { browser = false, shared = null } = {}) {
+// `left` (only for a page of its own storage): what the browser already holds when the page opens, instead of a
+// current session alone: { aged } a session that has run out, { loggedOut } the logout marker beside it.
+function limitedSdkPage(answer, { browser = false, shared = null, left = null } = {}) {
   const clock = handClock();
   const { env, state, auth: fake } = setup({ pathname: '/life.html', search: '?section=records&junk=1' }); fake.dispose();
   const exp = Math.floor(Date.now() / 1000) + 3600;
   const part = value => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
   const token = shared ? shared.token(A) : part({ alg: 'HS256', typ: 'JWT' }) + '.' + part({ sub: A.id, exp }) + '.' + part('synthetic-signature');
   const stored = aged => JSON.stringify({ user: A, access_token: token, refresh_token: 'synthetic-refresh', expires_at: aged ? Math.floor(Date.now() / 1000) - 60 : exp, expires_in: 3600, token_type: 'bearer' });
-  const records = shared ? shared.records : new Map([[SESSION_KEY, stored(false)]]);
+  const records = shared ? shared.records : new Map([[SESSION_KEY, stored(left?.aged === true)], ...(left?.loggedOut ? [[LOGOUT_KEY, '1']] : [])]);
   env.localStorage = shared ? shared.storage : { getItem: key => records.get(key) || null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) };
   const requests = [];
   env.AbortController = AbortController;
@@ -1584,6 +1586,38 @@ test('logout limit, actual bundled SDK: a token refresh that stalls before the r
       assert.deepEqual(seen.filter(Boolean), []); assert.equal(await page.auth.verify(), null);
       assert.equal(sent(page, '/auth/v1/user').length, 1, 'no account check is sent for a logged-out page');
     } finally { held.resolve(json({ error: 'invalid_grant' }, 400)); page.auth.dispose(); }
+  }
+});
+
+// 2026-12-03 검수 MINOR-1: what keeps a session that a logout left stored out of every later page is one condition of
+// the storage adapter's read (the stored marker, not only this page's own block). A page opened while the marker is
+// there — a reload, a new tab during the five seconds a logout waits, the next visit after the SDK never started — has
+// no block of its own yet. With the bundled SDK it must read no session and so ask the server nothing: a session that
+// has run out would otherwise be refreshed (POST /auth/v1/token) the moment the SDK starts.
+test('logout limit, actual bundled SDK: a page opened while the logout marker is stored reads no session and asks the server nothing, whether the session left behind has run out or not', async () => {
+  for (const browser of [false, true]) for (const aged of [true, false]) {
+    const label = (browser ? 'browser context' : 'plain context') + ', ' + (aged ? 'session run out' : 'session still current');
+    // Any request is answered, so a session the SDK did read would go on to be used.
+    const page = limitedSdkPage(request => request.path === '/auth/v1/user' ? json(A)
+      : json({ access_token: page.token, refresh_token: 'synthetic-rotated', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'bearer', user: A }), { browser, left: { aged, loggedOut: true } });
+    try {
+      const kept = page.records.get(SESSION_KEY);
+      assert.equal(typeof kept, 'string'); assert.equal(page.records.get(LOGOUT_KEY), '1');
+      assert.equal(JSON.parse(kept).expires_at < Date.now() / 1000, aged, label);
+      // getSession() waits for the SDK's own start, where a stored session is recovered and refreshed.
+      const sdkAuth = page.auth.getClient().auth, read = await sdkAuth.getSession(); await turns();
+      assert.deepEqual(page.requests.map(request => request.method + ' ' + request.path), [], label + ': the SDK started without a request');
+      assert.equal(read.error, null, label); assert.equal(read.data.session, null, label + ': the SDK reads no session');
+      assert.equal(await page.auth.verify(), null, label); assert.equal(await page.auth.verify({ startup: true }), null, label);
+      assert.equal(await page.auth.verify({ patient: true }), null, label);
+      assert.equal((await sdkAuth.getSession()).data.session, null, label);
+      assert.equal(page.auth.getAccount(), null, label); assert.equal(page.auth.user, null, label); assert.equal(page.auth.session, null, label);
+      await turns();
+      assert.deepEqual(page.requests.map(request => request.method + ' ' + request.path), [], label + ': no request, no token refresh in particular');
+      assert.equal(page.records.get(LOGOUT_KEY), '1', label); assert.equal(page.records.get(SESSION_KEY), kept, label + ': nothing rewrote what was stored');
+      assert.deepEqual(page.state.navigations, [], label);
+      assert.equal(page.clock.waiting, 0, label);
+    } finally { page.auth.dispose(); }
   }
 });
 
