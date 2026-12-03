@@ -1242,3 +1242,349 @@ test('m2: the user check request is cut at the limit of the check that is out (2
   assert.equal((await pressed).id, A.id);
   await assert.rejects(request, error => error.name === 'AbortError');
 });
+
+// ── 2026-12-03 logout limit: the owner's own logout reaches index.html within LOGOUT_LIMIT_MS ──
+// auth-js 2.119.2 puts no time limit on its requests, so a server revoke (POST /auth/v1/logout) or the token
+// refresh before it that never answers used to keep the page on "로그아웃했습니다" for good. The cases below run on a
+// clock the test moves by hand (the module's injected timers): none of them waits for the limit in real time.
+const { LOGOUT_LIMIT_MS } = require('../assets/platform-auth.js');
+function handClock() {
+  let time = 0, next = 1; const timers = new Map(), asked = [];
+  return { asked, setTimeout(run, ms) { const id = next++; timers.set(id, { at: time + ms, run }); asked.push(ms); return id; },
+    clearTimeout(id) { timers.delete(id); },
+    // Runs what is due, in order, without yielding: what follows a timer must come from the code under test.
+    advance(ms) {
+      const end = time + ms;
+      for (;;) {
+        const due = [...timers].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+        if (!due) break;
+        time = due[1].at; timers.delete(due[0]); due[1].run();
+      }
+      time = end;
+    },
+    get waiting() { return timers.size; } };
+}
+// Promise reactions only: no timer and no I/O turn. What holds after this was done in the task that called it.
+const sameTask = async () => { for (let turn = 0; turn < 500; turn++) await null; };
+const turns = async (count = 10) => { for (let turn = 0; turn < count; turn++) await tick(); };
+function limitedPage(overrides = {}) {
+  const clock = handClock();
+  const page = setup({ pathname: '/life.html', search: '?section=records&junk=1', ...overrides, authOptions: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout } });
+  return { ...page, clock };
+}
+// A page opened again on the same storage (a reload, another tab): an SDK that only reads and clears what is stored.
+function reopenedPage(env, state) {
+  const seen = { cleared: 0 };
+  const auth = createAuth(env, { config, clientFactory: (_url, _key, options) => ({ auth: {
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    async getSession() { const value = options.auth.storage.getItem(SESSION_KEY); return { data: { session: value ? JSON.parse(value) : null }, error: null }; },
+    async getUser() { return { data: { user: A }, error: null }; },
+    async signOut() { seen.cleared++; options.auth.storage.removeItem(SESSION_KEY); return { error: null }; },
+    async signInWithOAuth(value) { state.oauth = value; return { error: null }; }, dispose() {}
+  } }) });
+  return { auth, seen };
+}
+
+test('logout limit: a revoke that never answers ends on index.html exactly at the limit; the block stays and the guard lasts until the call left behind has ended', async () => {
+  assert.equal(LOGOUT_LIMIT_MS, 5000);
+  const { auth, state, clock } = limitedPage(); await auth.verify();
+  const late = deferred(); state.logoutPending = late.promise;
+  let ended = false; const leaving = auth.signOut().then(() => { ended = true; }); await turns();
+  assert.equal(state.serverRevoke, 1); assert.equal(state.logoutCalls, 1);
+  assert.equal(auth.getAccount(), null); assert.equal(state.privateElement.hidden, true); assert.equal(state.records.get(LOGOUT_KEY), '1');
+  assert.deepEqual(state.navigations, []); assert.ok(clock.asked.includes(LOGOUT_LIMIT_MS), 'the injected timer carries the limit');
+  clock.advance(LOGOUT_LIMIT_MS - 1); await turns();
+  assert.deepEqual(state.navigations, [], 'one millisecond before the limit the page still waits'); assert.equal(ended, false);
+  clock.advance(1); await sameTask();
+  assert.deepEqual(state.navigations, ['index.html'], 'at the limit the page goes to the public home, in the timer\'s own task');
+  await leaving; assert.equal(ended, true); assert.equal(clock.waiting, 0);
+  assert.equal(state.records.get(LOGOUT_KEY), '1'); assert.equal(state.records.has(SESSION_KEY), false, 'the cleanup removed the stored session without the server');
+  assert.equal(state.logoutCalls, 2, 'the call that was given up and one cleanup'); assert.equal(state.serverRevoke, 1);
+  assert.equal(auth.getAccount(), null); assert.equal(auth.user, null); assert.equal(auth.session, null);
+  // The call given up is still out: a SIGNED_OUT now is this page's own logout and moves nothing.
+  state.change(null); await turns();
+  assert.deepEqual(state.navigations, ['index.html']);
+  // Its answer arrives (the fake SDK then removes the session and sends SIGNED_OUT, as auth-js 2.117 did).
+  late.resolve(); await turns();
+  assert.deepEqual(state.navigations, ['index.html'], 'the late answer moves nothing');
+  assert.equal(state.records.get(LOGOUT_KEY), '1'); assert.equal(state.records.has(SESSION_KEY), false); assert.equal(auth.getAccount(), null);
+  // Nothing of the own logout is out any more: a SIGNED_OUT from elsewhere follows the ordinary rule again.
+  state.change(null); await turns();
+  assert.deepEqual(state.navigations, ['index.html', LOGIN_FROM_RECORDS], 'the guard of the own logout ended with the call it left behind');
+  auth.dispose();
+});
+
+test('logout limit: a revoke answered one millisecond before the limit ends as the ordinary logout and leaves no timer', async () => {
+  const outcome = async wait => {
+    const { auth, state, clock } = limitedPage(); await auth.verify();
+    const held = deferred(); if (wait) state.logoutPending = held.promise;
+    const leaving = auth.signOut(); await turns();
+    if (wait) { assert.deepEqual(state.navigations, []); clock.advance(wait); await turns(); assert.deepEqual(state.navigations, []); held.resolve(); }
+    await leaving;
+    assert.equal(clock.waiting, 0, 'the limit timer is cleared when the logout is answered');
+    const result = { navigations: [...state.navigations], calls: state.logoutCalls, revokes: state.serverRevoke, keys: [...state.records.keys()].sort(), account: auth.getAccount() };
+    // The limit passing afterwards changes nothing.
+    clock.advance(LOGOUT_LIMIT_MS * 4); await turns();
+    assert.deepEqual(state.navigations, result.navigations); assert.equal(state.logoutCalls, result.calls);
+    // And the guard is off, as after any finished logout.
+    state.change(null); await turns();
+    assert.deepEqual(state.navigations, ['index.html', LOGIN_FROM_RECORDS]);
+    auth.dispose(); return result;
+  };
+  const ordinary = await outcome(0), justInTime = await outcome(LOGOUT_LIMIT_MS - 1);
+  assert.deepEqual(ordinary, { navigations: ['index.html'], calls: 2, revokes: 1, keys: [LOGOUT_KEY], account: null });
+  assert.deepEqual(justInTime, ordinary);
+});
+
+test('logout limit: an answer after the limit (revoke done or failed, a refresh storing a session, a late Auth event) changes no session, block or destination', async () => {
+  for (const failed of [false, true]) {
+    const { auth, state, env, clock, sdkListeners } = limitedPage(); await auth.verify();
+    const late = deferred(); state.logoutPending = late.promise;
+    const leaving = auth.signOut(); await turns(); clock.advance(LOGOUT_LIMIT_MS); await leaving;
+    assert.deepEqual(state.navigations, ['index.html']);
+    const seen = []; auth.onAccountChange(account => seen.push(account?.userId || null));
+    // A token refresh answered late tries to store its new session and announces it.
+    const adapter = state.options.auth.storage;
+    adapter.setItem(SESSION_KEY, JSON.stringify({ user: A, access_token: 'synthetic-late' }));
+    adapter.setItem(SESSION_KEY + '-user', JSON.stringify({ user: A }));
+    assert.equal(state.records.has(SESSION_KEY), false, 'the block refuses the late session'); assert.equal(state.records.has(SESSION_KEY + '-user'), false);
+    assert.equal(adapter.getItem(SESSION_KEY), null);
+    for (const listener of [...sdkListeners]) listener('TOKEN_REFRESHED', { user: A, access_token: 'synthetic-late' });
+    await turns();
+    assert.equal(auth.getAccount(), null); assert.equal(auth.user, null); assert.deepEqual(state.navigations, ['index.html']);
+    // The revoke itself is answered late: done, or failed.
+    if (failed) state.logoutError = { name: 'AuthApiError', status: 500 };
+    late.resolve(); await turns();
+    assert.deepEqual(state.navigations, ['index.html'], failed ? 'a late failure moves nothing' : 'a late success moves nothing');
+    assert.equal(state.records.get(LOGOUT_KEY), '1'); assert.equal(state.records.has(SESSION_KEY), false);
+    assert.equal(auth.getAccount(), null); assert.equal(auth.user, null); assert.equal(await auth.verify(), null);
+    assert.deepEqual(seen.filter(Boolean), [], 'no account was announced again');
+    assert.equal(state.logoutCalls, 2, 'the late answer starts nothing new'); assert.equal(clock.waiting, 0);
+    // Opening the page again (a reload, another tab) finds the block, not an account.
+    const reopened = reopenedPage(env, state);
+    assert.equal(await reopened.auth.verify(), null); assert.equal(reopened.auth.getAccount(), null); reopened.auth.dispose(); auth.dispose();
+  }
+});
+
+test('logout limit: when the SDK never starts, the session it left stored stays hidden behind the block until the explicit login clears it', async () => {
+  const { auth, state, env, clock } = limitedPage(); await auth.verify();
+  const sdkAuth = auth.getClient().auth; let stalled = 0;
+  sdkAuth.signOut = () => { stalled++; return never(); };
+  const leaving = auth.signOut(); await turns(); clock.advance(LOGOUT_LIMIT_MS); await sameTask();
+  assert.deepEqual(state.navigations, ['index.html'], 'a cleanup that cannot start is not waited for'); await leaving;
+  assert.equal(stalled, 2); assert.equal(clock.waiting, 0);
+  assert.equal(state.records.has(SESSION_KEY), true, 'the SDK removed nothing');
+  assert.equal(state.records.get(LOGOUT_KEY), '1');
+  const adapter = state.options.auth.storage;
+  assert.equal(adapter.getItem(SESSION_KEY), null, 'the adapter reports no session'); assert.equal(auth.getAccount(), null); assert.equal(auth.user, null);
+  assert.equal(await auth.verify(), null);
+  const kept = state.records.get(SESSION_KEY); adapter.setItem(SESSION_KEY, JSON.stringify({ user: B, access_token: 'synthetic-late' }));
+  assert.equal(state.records.get(SESSION_KEY), kept, 'and takes no new one');
+  // The next page: still no account, by any path that does not log in.
+  const reopened = reopenedPage(env, state);
+  assert.equal(await reopened.auth.verify(), null); assert.equal(await reopened.auth.verify({ startup: true }), null); assert.equal(reopened.auth.getAccount(), null);
+  assert.equal(state.records.has(SESSION_KEY), true); assert.equal(state.records.get(LOGOUT_KEY), '1');
+  // The explicit Google login is what clears both.
+  await reopened.auth.login('life.html?section=records');
+  assert.equal(reopened.seen.cleared, 1); assert.equal(state.records.has(SESSION_KEY), false, 'the login removed the session the logout could not');
+  assert.equal(state.records.has(LOGOUT_KEY), false); assert.equal(state.oauth.provider, 'google');
+  assert.equal(new URL(state.oauth.options.redirectTo).searchParams.get('next'), 'life.html?section=records');
+  reopened.auth.dispose(); auth.dispose();
+});
+
+test('logout limit: login waits for a logout that is still out and works after one that ended at the limit; nothing else lifts the block', async () => {
+  const { auth, state, clock } = limitedPage(); await auth.verify();
+  state.logoutPending = never();
+  const leaving = auth.signOut(); await turns();
+  const entering = auth.login('life.html?section=records'); await turns();
+  assert.equal(state.oauth, undefined, 'the login waits for the logout'); assert.equal(state.records.get(LOGOUT_KEY), '1');
+  clock.advance(LOGOUT_LIMIT_MS - 1); await turns(); assert.equal(state.oauth, undefined);
+  clock.advance(1); await leaving; await entering;
+  assert.equal(state.oauth.provider, 'google'); assert.equal(state.oauth.options.queryParams.prompt, 'select_account');
+  assert.equal(new URL(state.oauth.options.redirectTo).searchParams.get('next'), 'life.html?section=records');
+  assert.equal(state.records.has(LOGOUT_KEY), false, 'the explicit login lifted the block'); assert.equal(state.records.has(SESSION_KEY), false);
+  assert.equal(auth.getAccount(), null, 'lifting the block opens no account by itself');
+  // Another page: after a logout that ended at the limit, checks, storage notices and a shown page leave the block alone.
+  const other = limitedPage(); await other.auth.verify(); other.state.logoutPending = never();
+  const gone = other.auth.signOut(); await turns(); other.clock.advance(LOGOUT_LIMIT_MS); await gone;
+  assert.equal(await other.auth.verify(), null); assert.equal(await other.auth.verify({ patient: true }), null);
+  other.pageHandlers.get('storage')({ key: SESSION_KEY, newValue: 'x' }); await other.pageHandlers.get('pageshow')({ persisted: false }); await turns();
+  assert.equal(other.state.records.get(LOGOUT_KEY), '1'); assert.equal(other.auth.getAccount(), null);
+  await other.auth.login('index.html'); assert.equal(other.state.records.has(LOGOUT_KEY), false);
+  auth.dispose(); other.auth.dispose();
+});
+
+test('logout limit: two signOut() calls in a row are one logout, also when it is given up; a marker that cannot be stored is still reported', async () => {
+  const { auth, state, clock } = limitedPage(); await auth.verify();
+  state.logoutPending = never();
+  const first = auth.signOut(), second = auth.signOut(); await turns();
+  assert.equal(state.logoutCalls, 1); assert.equal(state.serverRevoke, 1);
+  assert.equal(clock.asked.filter(ms => ms === LOGOUT_LIMIT_MS).length, 1, 'one limit for one logout');
+  clock.advance(LOGOUT_LIMIT_MS); await Promise.all([first, second]); await turns();
+  assert.deepEqual(state.navigations, ['index.html']); assert.equal(state.logoutCalls, 2); assert.equal(state.serverRevoke, 1);
+  auth.dispose();
+  // The marker cannot be stored: the page still leaves at the limit and the caller is told.
+  const broken = limitedPage(); await broken.auth.verify();
+  broken.env.localStorage.setItem = (key, value) => { if (key === LOGOUT_KEY) throw new Error('synthetic quota'); broken.state.records.set(key, value); };
+  broken.auth.getClient().auth.signOut = () => never();
+  const failing = broken.auth.signOut(); const rejected = assert.rejects(failing, errorCode('storage_unavailable')); await turns();
+  assert.deepEqual(broken.state.navigations, []); assert.equal(broken.auth.getAccount(), null); assert.equal(broken.state.privateElement.hidden, true);
+  broken.clock.advance(LOGOUT_LIMIT_MS); await rejected;
+  assert.deepEqual(broken.state.navigations, ['index.html']); assert.equal(broken.auth.getAccount(), null);
+  broken.auth.dispose();
+});
+
+// The same with the bundled SDK, whose requests go through the module's own fetch (the revoke carries its signal).
+function limitedSdkPage(answer, { browser = false, shared = null } = {}) {
+  const clock = handClock();
+  const { env, state, auth: fake } = setup({ pathname: '/life.html', search: '?section=records&junk=1' }); fake.dispose();
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const part = value => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
+  const token = shared ? shared.token(A) : part({ alg: 'HS256', typ: 'JWT' }) + '.' + part({ sub: A.id, exp }) + '.' + part('synthetic-signature');
+  const stored = aged => JSON.stringify({ user: A, access_token: token, refresh_token: 'synthetic-refresh', expires_at: aged ? Math.floor(Date.now() / 1000) - 60 : exp, expires_in: 3600, token_type: 'bearer' });
+  const records = shared ? shared.records : new Map([[SESSION_KEY, stored(false)]]);
+  env.localStorage = shared ? shared.storage : { getItem: key => records.get(key) || null, setItem: (key, value) => records.set(key, value), removeItem: key => records.delete(key) };
+  const requests = [];
+  env.AbortController = AbortController;
+  env.fetch = async (input, init) => {
+    const url = new URL(input), request = { path: url.pathname, search: url.search, method: init?.method, signal: init?.signal, bearer: new Headers(init?.headers).get('Authorization') };
+    requests.push(request); return answer(request);
+  };
+  state.privateElement.hidden = false; state.navigations.length = 0;
+  // Every SDK signOut the module starts, so a case can wait until the ones left behind have ended.
+  const sdkCalls = [];
+  const factory = (url, key, options) => {
+    const client = (browser ? browserSdk() : sdk()).createClient(url, key, options), real = client.auth.signOut.bind(client.auth);
+    client.auth.signOut = (...values) => { const call = real(...values); sdkCalls.push(call.then(() => {}, () => {})); return call; };
+    return client;
+  };
+  const auth = createAuth(env, { config, clientFactory: factory, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
+  return { auth, env, state, clock, records, requests, token, sdkCalls, age: () => records.set(SESSION_KEY, stored(true)) };
+}
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+// A request answered only when the case says so, and ended as a browser ends an aborted one.
+function heldRequest(request, held) {
+  return new Promise((resolve, reject) => {
+    held.promise.then(resolve);
+    request.signal?.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })), { once: true });
+  });
+}
+const sent = (page, path) => page.requests.filter(request => request.path === path);
+
+test('logout limit, actual bundled SDK: a revoke that never answers is dropped at the limit, the page is on index.html, and a later SIGNED_OUT from another tab follows the ordinary rule', async () => {
+  const held = deferred(), shared = sharedBrowser();
+  const page = limitedSdkPage(request => request.path === '/auth/v1/user' ? json(A) : heldRequest(request, held), { browser: true, shared });
+  const otherTab = shared.sdkTab();
+  try {
+    assert.equal((await page.auth.verify()).id, A.id); await otherTab.auth.getSession(); await turns();
+    const leaving = page.auth.signOut();
+    await reached(() => sent(page, '/auth/v1/logout').length > 0, 'the revoke was never sent');
+    const revoke = sent(page, '/auth/v1/logout')[0];
+    assert.equal(revoke.method, 'POST'); assert.equal(revoke.search, '?scope=local'); assert.equal(revoke.bearer, 'Bearer ' + page.token);
+    assert.equal(revoke.signal.aborted, false); assert.equal(shared.records.has(SESSION_KEY), false, 'auth-js 2.119 removes the session before it asks the server');
+    assert.deepEqual(page.state.navigations, []);
+    page.clock.advance(LOGOUT_LIMIT_MS - 1); await turns(); assert.deepEqual(page.state.navigations, []); assert.equal(revoke.signal.aborted, false);
+    page.clock.advance(1); await sameTask();
+    assert.deepEqual(page.state.navigations, ['index.html']); assert.equal(revoke.signal.aborted, true, 'the request left behind is dropped');
+    await leaving; await Promise.all(page.sdkCalls); await turns();
+    assert.equal(page.sdkCalls.length, 2); assert.equal(sent(page, '/auth/v1/logout').length, 1);
+    assert.deepEqual(page.state.navigations, ['index.html']); assert.equal(shared.records.get(LOGOUT_KEY), '1'); assert.equal(shared.records.has(SESSION_KEY), false);
+    assert.equal(page.clock.waiting, 0);
+    // The SDK calls of the own logout have ended: the guard is off again.
+    const later = await otherTab.auth.signOut({ scope: 'local' }); assert.equal(later.error, null);
+    await reached(() => page.state.navigations.length > 1, 'the guard of the own logout stayed on after its SDK calls had ended');
+    await turns();
+    assert.deepEqual([...new Set(page.state.navigations.slice(1))], [LOGIN_FROM_RECORDS]);
+    assert.equal(page.auth.getAccount(), null); assert.equal(shared.records.get(LOGOUT_KEY), '1');
+  } finally { held.resolve(new Response(null, { status: 204 })); page.auth.dispose(); await otherTab.auth.dispose(); }
+});
+
+test('logout limit, actual bundled SDK: a revoke answered just before the limit is the ordinary logout (same requests, signal untouched, no timer left)', async () => {
+  const held = deferred();
+  const page = limitedSdkPage(request => request.path === '/auth/v1/user' ? json(A) : heldRequest(request, held));
+  try {
+    assert.equal((await page.auth.verify()).id, A.id);
+    const leaving = page.auth.signOut();
+    await reached(() => sent(page, '/auth/v1/logout').length > 0, 'the revoke was never sent');
+    page.clock.advance(LOGOUT_LIMIT_MS - 1); await turns(); assert.deepEqual(page.state.navigations, []);
+    held.resolve(new Response(null, { status: 204 })); await leaving;
+    assert.deepEqual(page.state.navigations, ['index.html']);
+    assert.deepEqual(page.requests.map(request => request.method + ' ' + request.path), ['GET /auth/v1/user', 'POST /auth/v1/logout']);
+    assert.equal(page.requests[1].signal.aborted, false); assert.equal(page.sdkCalls.length, 2); assert.equal(page.clock.waiting, 0);
+    page.clock.advance(LOGOUT_LIMIT_MS * 4); await turns();
+    assert.deepEqual(page.state.navigations, ['index.html']); assert.equal(page.requests[1].signal.aborted, false);
+    assert.equal(page.records.has(SESSION_KEY), false); assert.equal(page.records.get(LOGOUT_KEY), '1');
+  } finally { held.resolve(new Response(null, { status: 204 })); page.auth.dispose(); }
+});
+
+test('logout limit, actual bundled SDK: a revoke that outlives the abort and is answered late (done or failed) changes nothing', async () => {
+  for (const status of [204, 500]) {
+    const held = deferred();
+    const page = limitedSdkPage(request => request.path === '/auth/v1/user' ? json(A) : held.promise);
+    try {
+      assert.equal((await page.auth.verify()).id, A.id);
+      const leaving = page.auth.signOut();
+      await reached(() => sent(page, '/auth/v1/logout').length > 0, 'the revoke was never sent');
+      page.clock.advance(LOGOUT_LIMIT_MS); await leaving;
+      assert.deepEqual(page.state.navigations, ['index.html']);
+      held.resolve(status === 204 ? new Response(null, { status }) : json({ message: 'synthetic failure' }, status));
+      await Promise.all(page.sdkCalls); await turns();
+      assert.deepEqual(page.state.navigations, ['index.html'], 'a late ' + status + ' moves nothing');
+      assert.equal(page.records.has(SESSION_KEY), false); assert.equal(page.records.get(LOGOUT_KEY), '1');
+      assert.equal(page.auth.getAccount(), null); assert.equal(await page.auth.verify(), null);
+      assert.equal(sent(page, '/auth/v1/logout').length, 1);
+    } finally { held.resolve(new Response(null, { status: 204 })); page.auth.dispose(); }
+  }
+});
+
+test('logout limit, actual bundled SDK: a token refresh that stalls before the revoke is not cut short, the logout still ends at the limit, and its late answer restores nothing', async () => {
+  for (const answer of ['rotated', 'refused']) {
+    const held = deferred();
+    const page = limitedSdkPage(request => request.path === '/auth/v1/user' ? json(A) : request.path === '/auth/v1/token' ? heldRequest(request, held) : new Response(null, { status: 204 }));
+    try {
+      assert.equal((await page.auth.verify()).id, A.id);
+      page.age(); // the stored session has run out since: the SDK refreshes it before anything else
+      const leaving = page.auth.signOut();
+      await reached(() => sent(page, '/auth/v1/token').length > 0, 'the refresh was never sent');
+      assert.equal(sent(page, '/auth/v1/token')[0].signal, undefined, 'a token refresh carries no signal of ours');
+      assert.equal(page.records.has(SESSION_KEY), true, 'the SDK has removed nothing yet');
+      page.clock.advance(LOGOUT_LIMIT_MS - 1); await turns(); assert.deepEqual(page.state.navigations, []);
+      page.clock.advance(1); await sameTask();
+      assert.deepEqual(page.state.navigations, ['index.html'], 'at the limit, whichever request stalled');
+      assert.equal(page.records.has(SESSION_KEY), false, 'the cleanup removed the stored session in the same task, without the server');
+      assert.equal(page.records.get(LOGOUT_KEY), '1');
+      await leaving; assert.equal(page.clock.waiting, 0);
+      assert.deepEqual(page.requests.map(request => request.path), ['/auth/v1/user', '/auth/v1/token'], 'nothing was asked at the limit');
+      const seen = []; page.auth.onAccountChange(account => seen.push(account?.userId || null));
+      // The refresh is answered after all: with rotated tokens, or refused (the SDK then sends SIGNED_OUT itself).
+      held.resolve(answer === 'rotated'
+        ? json({ access_token: page.token, refresh_token: 'synthetic-rotated', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'bearer', user: A })
+        : json({ error: 'invalid_grant', error_description: 'synthetic refusal' }, 400));
+      await Promise.all(page.sdkCalls); await turns();
+      assert.deepEqual(page.state.navigations, ['index.html'], 'the late answer moves nothing');
+      assert.equal(page.records.has(SESSION_KEY), false, 'no session comes back'); assert.equal(page.records.has(SESSION_KEY + '-user'), false);
+      assert.equal(page.records.get(LOGOUT_KEY), '1'); assert.equal(page.auth.getAccount(), null); assert.equal(page.auth.user, null);
+      assert.deepEqual(seen.filter(Boolean), []); assert.equal(await page.auth.verify(), null);
+      assert.equal(sent(page, '/auth/v1/user').length, 1, 'no account check is sent for a logged-out page');
+    } finally { held.resolve(json({ error: 'invalid_grant' }, 400)); page.auth.dispose(); }
+  }
+});
+
+test('logout limit: the revoke request carries a signal and no timer; other requests are passed as given', async () => {
+  const { state, env, clock } = limitedPage();
+  const sdkFetch = state.options.global.fetch, calls = [];
+  env.fetch = (url, init) => { calls.push({ url, init }); return never(); };
+  env.AbortController = AbortController;
+  const armed = clock.asked.length;
+  for (const url of [config.url + '/auth/v1/logout?scope=local', config.url + '/auth/v1/logout']) {
+    const given = { method: 'POST', headers: {} }; sdkFetch(url, given);
+    assert.notEqual(calls.at(-1).init, given); assert.equal(calls.at(-1).init.signal.aborted, false); assert.equal(calls.at(-1).init.method, 'POST');
+  }
+  assert.equal(clock.asked.length, armed, 'the revoke has no timer of its own');
+  clock.advance(LOGOUT_LIMIT_MS * 10); assert.equal(calls.every(call => call.init.signal.aborted === false), true, 'and is not dropped outside a logout');
+  for (const [url, init] of [[config.url + '/auth/v1/logout?scope=local', { method: 'GET' }], [config.url + '/auth/v1/logouts', { method: 'POST' }],
+    [config.url + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: '{}' }], ['https://elsewhere.invalid/auth/v1/logout', { method: 'POST' }]]) {
+    sdkFetch(url, init);
+    assert.equal(calls.at(-1).init, init, url + ' ' + init.method + ' is passed as given'); assert.equal(calls.at(-1).init.signal, undefined);
+  }
+});

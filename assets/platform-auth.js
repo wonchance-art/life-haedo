@@ -18,6 +18,12 @@
   // for (다시 확인) waits the longest at once. The level is kept for the tab, so a plan page that opens again
   // after a lapse (it reloads) waits longer as well.
   const VERIFY_PATIENCE = 3;
+  // Longest wait for the owner's own logout (2026-12-03). Before the SDK is asked, the personal screen is
+  // closed and the logout marker is stored; what is waited for is the SDK's own cleanup and the server
+  // revoke. The revoke is best effort (an offline logout ends without one), and auth-js 2.119 puts no time
+  // limit on its requests: a revoke, or the token refresh before it, that never answered kept the page on
+  // "로그아웃했습니다" for good. Past the limit the page goes to index.html and nothing the SDK still answers is used.
+  const LOGOUT_LIMIT_MS = 5000;
   const LAPSE_KEY = 'caeyeon_life_platform_verify_lapses';
   const privatePages = new Set(['workspace.html', 'timeline.html', 'goals.html', 'habits.html', 'life.html']);
   const homeSections = new Set(['schedule', 'notes', 'home', 'news', 'records', 'tools', 'manage']);
@@ -105,7 +111,7 @@
     const sdkFactory = options.clientFactory || env.supabase?.createClient;
     const ready = validConfig(input, location.hostname) && typeof sdkFactory === 'function';
     const config = ready ? Object.freeze({ url: new URL(input.url).origin, key: input.key }) : null;
-    let user = null, session = null, epoch = 0, observedId, closed = false, locallyBlocked = false, signingOut = false, ownLogout = false, logoutPromise = null, pendingUser = null, parked = false;
+    let user = null, session = null, epoch = 0, observedId, closed = false, locallyBlocked = false, signingOut = false, ownLogout = 0, logoutPromise = null, pendingUser = null, parked = false;
     // The page's opening (see beginStartup); null outside it.
     let startupScope = null;
     const now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -171,15 +177,23 @@
     // not keep the SDK's session lock and every later check behind it. Reading the user is safe to abandon
     // and repeat. Nothing else is limited here: a token refresh in particular is never cut short (its
     // answer may already have replaced the refresh token on the server).
+    // The server revoke of the owner's logout (POST /auth/v1/logout) has no timer of its own. It only
+    // carries a signal, so a logout given up at its limit (see signOut) can drop the request it left behind:
+    // the local session is gone by then and the revoke is best effort.
     const userCheck = ready ? config.url + '/auth/v1/user' : null;
+    const revoke = ready ? config.url + '/auth/v1/logout' : null;
+    const revokes = new Set();
     function sdkFetch(input, init) {
       const url = typeof input === 'string' ? input : input?.url, method = String(init?.method || input?.method || 'GET').toUpperCase();
-      if (url !== userCheck || method !== 'GET' || typeof env.AbortController !== 'function') return env.fetch(input, init);
+      const checking = url === userCheck && method === 'GET';
+      const revoking = method === 'POST' && typeof url === 'string' && (url === revoke || url.startsWith(revoke + '?'));
+      if (!(checking || revoking) || typeof env.AbortController !== 'function') return env.fetch(input, init);
       const controller = new env.AbortController(), outer = init?.signal;
       if (outer?.aborted) controller.abort(); else outer?.addEventListener?.('abort', () => controller.abort(), { once: true });
-      const timer = setTimer(() => controller.abort(), Math.max(verifyLimit, ...limitsOut));
-      userChecks.add(controller);
-      return env.fetch(input, { ...init, signal: controller.signal }).finally(() => { clearTimer(timer); userChecks.delete(controller); });
+      const timer = checking ? setTimer(() => controller.abort(), Math.max(verifyLimit, ...limitsOut)) : null;
+      const out = checking ? userChecks : revokes;
+      out.add(controller);
+      return env.fetch(input, { ...init, signal: controller.signal }).finally(() => { if (checking) clearTimer(timer); out.delete(controller); });
     }
     // 다시 확인 while an earlier check has not been answered: that check is given up, so the new one is a new
     // request and does not wait behind it (the SDK runs one session operation at a time). Its answer, should
@@ -202,6 +216,7 @@
         // The owner's own logout goes to index.html when it is done (see signOut). The SDK may send SIGNED_OUT
         // before it asks the server to revoke (auth-js 2.119: scope 'local' removes the session first), so
         // leaving for login.html here would cut that request short and the page would never reach index.html.
+        // The same holds for SDK calls a logout left behind at its limit, until they have ended.
         if (!ownLogout && privatePages.has(location.pathname?.split('/').pop())) location.replace?.('login.html?next=' + encodeURIComponent(safeNext(location.pathname.split('/').pop() + (location.search || ''))));
       } else if (next && user?.id === id) session = next;
       observedId = id;
@@ -365,29 +380,47 @@
       if (!verified) location.replace?.('login.html?next=' + encodeURIComponent(safeNext(location.pathname?.split('/').pop() + (location.search || ''))));
       return verified;
     }
+    // Whether `work` (which never rejects) ended within `ms`. The timer is cleared either way.
+    function endedWithin(work, ms) {
+      let timer = null;
+      const lapse = new Promise(resolve => { timer = setTimer(() => resolve(false), ms); });
+      return Promise.race([work.then(() => true), lapse]).finally(() => clearTimer(timer));
+    }
     async function signOut() {
       if (logoutPromise) return logoutPromise;
       const pending = (async () => {
         // From here to the move to index.html, SIGNED_OUT does not send a private page to login.html.
-        ownLogout = true;
+        ownLogout++;
         try {
           invalidate(); locallyBlocked = true;
           let persistError = false;
           try { backingStorage?.setItem(LOGOUT_KEY, '1'); if (!backingStorage) persistError = true; } catch (_) { persistError = true; }
+          const sdkSignOut = async () => { try { if (client) await client.auth.signOut({ scope: 'local' }); } catch (_) {} };
+          // An expired/offline refresh can return before SDK cleanup. Its supported
+          // storage adapter now reports no session; a second public signOut clears
+          // session/PKCE keys and broadcasts without requiring a network refresh.
+          const sdkCleanup = async () => { try { if (client && persistedBlock()) await client.auth.signOut({ scope: 'local' }); } catch (_) {} };
           // The SDK may read the old session for normal online server revocation, while
           // the app is already blocked and any refresh write is suppressed.
           signingOut = true;
-          try { if (client) await client.auth.signOut({ scope: 'local' }); } catch (_) {}
-          finally {
-            signingOut = false;
-            // An expired/offline refresh can return before SDK cleanup. Its supported
-            // storage adapter now reports no session; a second public signOut clears
-            // session/PKCE keys and broadcasts without requiring a network refresh.
-            try { if (client && persistedBlock()) await client.auth.signOut({ scope: 'local' }); } catch (_) {}
+          const first = sdkSignOut();
+          const answered = await endedWithin(first, LOGOUT_LIMIT_MS);
+          // From here the storage adapter reports no session again, also to a call that was given up:
+          // a token refresh answered late finds nothing to replace and the SDK drops its tokens.
+          signingOut = false;
+          if (answered) await sdkCleanup();
+          else {
+            // Given up at the limit. The revoke that is still out is dropped, and the cleanup above is
+            // started without waiting for it: with no session to read it asks the server nothing and has
+            // removed the stored keys by the time this task ends, unless the SDK itself never started.
+            // Then the keys stay hidden behind the logout marker until the explicit login clears them.
+            // What the calls left behind still send is this page's own logout until they have ended.
+            for (const controller of [...revokes]) controller.abort();
+            for (const left of [first, sdkCleanup()]) { ownLogout++; left.then(() => { ownLogout--; }); }
           }
           location.replace?.('index.html');
           if (persistError) throw fault('storage_unavailable');
-        } finally { ownLogout = false; }
+        } finally { ownLogout--; }
       })();
       logoutPromise = pending;
       try { return await pending; } finally { if (logoutPromise === pending) logoutPromise = null; }
@@ -491,6 +524,6 @@
       dispose() { if (closed) return; closed = true; invalidate(); subscription?.unsubscribe(); listeners.clear(); env.removeEventListener?.('pagehide', pagehide); env.removeEventListener?.('pageshow', pageshow); env.removeEventListener?.('storage', storageChange); Promise.resolve(client?.auth.dispose?.()).catch(() => {}); }
     });
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { safeNext, validConfig, createAuth, SESSION_KEY, LOGOUT_KEY, STARTUP_LIMIT_MS, VERIFY_LIMIT_MS, VERIFY_PATIENCE }; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { safeNext, validConfig, createAuth, SESSION_KEY, LOGOUT_KEY, STARTUP_LIMIT_MS, VERIFY_LIMIT_MS, VERIFY_PATIENCE, LOGOUT_LIMIT_MS }; return; }
   root.HaedoAuth = createAuth(root);
 })(globalThis);
