@@ -1434,6 +1434,23 @@ test('logout limit: two signOut() calls in a row are one logout, also when it is
   broken.auth.dispose();
 });
 
+test('logout limit: a logout given up at the limit does not erase or announce over another tab\'s fresh login, then or with its late answer', async () => {
+  const { auth, state, clock } = limitedPage(); await auth.verify();
+  const late = deferred(); state.logoutPending = late.promise;
+  const leaving = auth.signOut(); await turns();
+  // Another tab logs in explicitly while this logout is still out: it clears the marker and stores its session.
+  const fresh = JSON.stringify({ user: B, access_token: 'synthetic-b' });
+  state.records.delete(LOGOUT_KEY); state.records.set(SESSION_KEY, fresh);
+  clock.advance(LOGOUT_LIMIT_MS); await leaving; await turns();
+  assert.deepEqual(state.navigations, ['index.html']);
+  assert.equal(state.records.get(SESSION_KEY), fresh, 'the cleanup at the limit left the newer session alone'); assert.equal(state.logoutCalls, 1);
+  assert.equal(state.options.auth.storage.getItem(SESSION_KEY), null, 'this page still reads no session'); assert.equal(auth.getAccount(), null);
+  late.resolve(); await turns();
+  assert.equal(state.records.get(SESSION_KEY), fresh, 'and so did the late answer'); assert.equal(state.records.has(LOGOUT_KEY), false);
+  assert.deepEqual(state.navigations, ['index.html']); assert.equal(auth.getAccount(), null);
+  auth.dispose();
+});
+
 // The same with the bundled SDK, whose requests go through the module's own fetch (the revoke carries its signal).
 function limitedSdkPage(answer, { browser = false, shared = null } = {}) {
   const clock = handClock();
