@@ -454,7 +454,7 @@ page.waitForFunction: Timeout 15000ms exceeded.
   - `blog-user-journeys`: `home.js`의 기준 줄에서 `behavior`만 뺀 사본에서 종료 코드 1 ×3, 무변이 0 ×2.
 - 철회한 판에서 공용 도우미를 불러오는 등록 브라우저 검사 실행 202개(Docker 전용 18개 제외)를 돌렸다(동시 두 개, 1분 부하 2–8). 종료 코드 0이 200개다.
   - `news-wide-search`: 종료 코드 1. `a page pulled up by a shorter document…` 한 건이 `scroll@729 end scroll@0 end`로 실패한다. 기준 커밋의 검사로도 이 컨테이너에서 같은 문구로 실패한다. 원인은 브라우저 판이다. 문서가 짧아져 끌려 올라간 스크롤 뒤에 Chromium 153.0.8010.12(CI)는 `scrollend`를 내지 않고 이 컨테이너의 Chrome 158.0.8127.36은 낸다. 검사 수정과 기록은 [news-wide-search 끌려 올라간 스크롤 기록](2026-12-02-news-wide-scrollend.md)에 있고 이 변경과 같은 PR로 합쳤다. 위 종료 코드 1은 합치기 전 작업 브랜치(`core6/test-diagnostics`)에서 잰 값이다.
-  - `daily-entry`: 한 번 실패했다(부하 6.2). `m2: a connection that answers every account check after 12 seconds…`에서 계정 확인 요청이 기대보다 하나 더 기록됐다(`[36000, null, null]`). 같은 실행 묶음의 재실행과 낮은 부하 3회는 통과했고, 바쁜 반복 6개를 건 실행도 이 브랜치 2/2, 기준 검사 파일 2/2 통과다. 재현하지 못했다. 미해결로 둔다. 이 검사 파일은 기준과 같다.
+  - `daily-entry`: 한 번 실패했다(부하 6.2). `m2: a connection that answers every account check after 12 seconds…`에서 계정 확인 요청이 기대보다 하나 더 기록됐다(`[36000, null, null]`). 같은 실행 묶음의 재실행과 낮은 부하 3회는 통과했고, 바쁜 반복 6개를 건 실행도 이 브랜치 2/2, 기준 검사 파일 2/2 통과다. 그때는 재현하지 못했다(아래 2026-12-03 원인 확정). 이 검사 파일은 기준과 같다.
     - 보존한 실패 출력(2026-12-02, Chrome for Testing 158.0.8127.36, 철회한 판 `53a689f1`, 검사 파일은 기준과 같음):
 
       ```
@@ -469,6 +469,11 @@ page.waitForFunction: Timeout 15000ms exceeded.
     - 독립 검수의 판단: 이번에 맥락마다 더해진 초기 스크립트(`startupTrail`)는 수신기 하나와 `#lifeStartup` 감시 하나뿐이고 요청·저장소·타이머·이벤트를 건드리지 않는다. 이 check는 `ready()`·`shellReady()`를 부르지 않는다. 인과 경로를 코드에서 찾지 못했다.
     - 검수자의 재현 시도는 모두 통과했다: 이 check만 바쁜 반복 6개에서 12/12(이 브랜치), 12/12(기준 검사 파일), 전체 검사 3회.
     - 다음 조사의 출발점: 계정 확인이 하나 더 나가는 앱 쪽 조건은 `assets/platform-auth.js`의 `authGeneration` 증가(SDK Auth 이벤트, 다른 탭의 storage 이벤트, pagehide/pageshow, 취소)와 가짜 시계상의 기한 초과다. 앱이 열린 뒤 4초 동안 일상적인 추가 확인은 없었다(기준 3회, 이 브랜치 3회 계측). 더 나간 요청은 가짜 시계 36000에 기록됐고 답이 없다.
+    - **원인 확정(2026-12-03, 검사 쪽 문제, 앱 결함 아님).** 화면을 붙일 때 글 동기화(BlogSync)의 첫 회차가 0 ms 타이머로 걸린다(`assets/life/ui.js`의 `BlogSync.create` → `blog-sync.js`의 `start → schedule(0)`). 검사의 멈춘 가짜 시계에서는 이 타이머가 검사가 시계를 옮길 때에야 돈다. `answerAfter`가 24초에서 36초로 옮기고 곧바로 세 번째 답을 보내면, 회차의 Web Lock 응답과 답 전달이 실제로 같은 순간에 겹친다. 회차의 `auth.verify()`가 나가 있는 세 번째 확인에 합류하면 통과하고, 답이 몇 ms 먼저 처리되면 자기 확인을 새로 내서 36000에 네 번째 행이 기록된다. 실제 시계에서는 타이머가 답보다 훨씬 먼저 돌고, 이 확인은 화면 열기가 기다리지 않는 배경 요청이다.
+      - 재현: 기준 검사에서 BlogSync의 lock 응답을 5–15 ms 늦추면 같은 출력(`[36000, null, null]`)이 Chrome for Testing 158과 Chromium 153에서 나온다(작업자, 독립 검수자가 각자 도구로 확인). 지연 없이 부하만으로도 독립 검수자가 기준 검사에서 2/15 실패를 얻었고(바쁜 반복 6개), 탐침을 붙인 실행에서 lock 요청 → 세 번째 답 → lock 콜백 순서와 `blog-sync.js`의 확인 호출을 기록했다.
+      - 위 총괄 가설(가짜 시계가 새어 열기 예산을 넘김)은 반증됐다. 멈춘 시계는 실제 1.5초 동안 0 ms 움직였고, 예산 초과를 일부러 만들면 확인이 6개가 되고 앱이 더 늦게 열린다.
+      - 고친 것: `tests/daily-entry-browser.cjs`의 `answerAfter`가 시계를 옮기기 전에 지금 기한인 타이머를 돌리고(`runFor(0)`), 페이지가 요청한 Web Lock이 모두 응답될 때까지 기다린다. 단언·제한시간은 그대로다. 고친 검사는 같은 지연에서 종료 0이고(158에서 0/40, 153에서 0/10 실패), 변이 6종(열기 예산 10초 고정, 나가 있는 확인 공유 제거, 열기가 세 번째 답 뒤 한 번 더 물음 두 가지, shell이 끝에 한 번 더 물음, BlogSync 회차가 두 번 확인)을 모두 종료 1로 잡는다.
+      - 남는 한계: 고침은 "지금 기한인" 타이머만 덮는다. 앱이 첫 회차를 0 ms가 아닌 지연(12초 구간 안)으로 걸게 바뀌면 같은 경합이 돌아온다(검수 MINOR-1, 그때는 시계를 옮긴 뒤에도 lock 응답을 한 번 더 기다린다). 콜백 없이 끝난 lock 요청(중단·거절)은 "미응답"으로 남아 120초 뒤 메시지와 함께 실패한다(검수 MINOR-2, 이 check에는 그런 요청이 없다).
 - 기본값을 시도하던 판에서 본 것 하나를 미해결로 남긴다. `writing-sync`의 `account switch rejects held draft response…`가 한 번 실패했다(부하 8.3, `page.goto: Navigation to "…/login.html?next=index.html" is interrupted by another navigation to "…/index.html"`). 다시 돌린 3회와 철회한 판의 실행은 통과했다. 로그아웃 뒤 앱의 이동과 검사의 `goto`가 겹친 것으로 보이지만 재현하지 못했다.
 - `npm run check`, `node scripts/check-markdown-links.cjs`, `npm test`(2898건)는 종료 코드 0이다.
 - Docker 전용 18개는 돌리지 못했다. 그중 `publish-recovery`·`integrated-release`만 기준과 다르다(`{ instantScroll: true }`).
