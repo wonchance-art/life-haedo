@@ -174,6 +174,9 @@ jobs:
       - name: Verify unified entry and account boundaries
         if: ${{ matrix.group == 1 && !cancelled() && steps.server.outcome == 'success' }}
         run: node tests/unified-home-browser.cjs
+      - name: Verify the owner's logout reaches the public home at its limit
+        if: ${{ matrix.group == 1 && !cancelled() && steps.server.outcome == 'success' }}
+        run: node tests/logout-limit-browser.cjs
       - name: Verify news navigation, saved lists and language preferences
         if: ${{ matrix.group == 1 && !cancelled() && steps.server.outcome == 'success' }}
         run: node tests/life-news-browser.cjs

@@ -742,7 +742,8 @@
     //  - ownMoving: once one such event has come, every scroll up to that movement's `scrollend` is the same
     //    movement (a smooth scroll goes on for many frames). Each of its scroll events opens the frames again, and
     //    the movement is also over when OWN_FRAMES frames pass with no scroll at all: a page pulled up because the
-    //    document got shorter (a clamp) fires `scroll` but no `scrollend`, and the claim must not outlive it
+    //    document got shorter (a clamp) fires `scroll` and, in some browser versions, no `scrollend` (Chromium 153 sends
+    //    none, Chrome 158 does), and the claim must not outlive it
     //    (2026-11-18 재검수 N-1). Browsers without `scrollend` count frames only, with the 250ms rule beside them.
     // The 250ms rule stays as a second way to recognise a move the shell makes a little later (nothing that was
     // the screen's before is now the person's). A wheel or a touch (pageScrollIntent) ends the screen's claim at
