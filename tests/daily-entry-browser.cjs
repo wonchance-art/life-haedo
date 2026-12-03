@@ -42,10 +42,12 @@ const until = async (test, what) => { for (const end = Date.now() + LIVENESS_MS;
 //   notices  every notice drawn on the first screen.
 //   retries  every timed retry the shell armed (a 2, 5 or 15 s timer set from shell.js).
 //   shown    when the document was first shown (its pageshow).
+//   locks    every Web Lock the page asked for, and whether it has been answered (granted or refused: its callback
+//            has begun). A background pass of the app asks for one as its first step (blog-sync.js withLock).
 async function watchAuth(page, hold = false) {
   await page.addInitScript(held => {
     const send = [];
-    window.__auth = { checks: [], sent: [], notices: [], retries: [], shown: null, hold: held };
+    window.__auth = { checks: [], sent: [], notices: [], retries: [], locks: [], shown: null, hold: held };
     window.addEventListener('pageshow', () => { if (__auth.shown === null) __auth.shown = Date.now(); }, true);
     window.__authSend = index => send[index]?.();
     const real = window.fetch;
@@ -72,6 +74,15 @@ async function watchAuth(page, hold = false) {
       if ([2000, 5000, 15000].includes(delay) && /\/life\/shell\.js/.test(new Error().stack || '')) __auth.retries.push({ at: Date.now(), delay });
       return arm.apply(this, arguments);
     };
+    if (navigator.locks?.request) {
+      const request = navigator.locks.request;
+      navigator.locks.request = function (name, ...rest) {
+        const row = { name: String(name).split(':')[0], at: Date.now(), answered: false }; __auth.locks.push(row);
+        const run = rest[rest.length - 1];
+        if (typeof run === 'function') rest[rest.length - 1] = function () { row.answered = true; return run.apply(this, arguments); };
+        return request.call(this, name, ...rest);
+      };
+    }
     document.addEventListener('DOMContentLoaded', () => {
       const box = document.querySelector('#lifeStartup'); if (!box) return;
       new MutationObserver(() => { const text = box.querySelector('p')?.textContent; if (text) __auth.notices.push({ at: Date.now(), text, retry: !!box.querySelector('button') }); }).observe(box, { childList: true });
@@ -94,8 +105,19 @@ const pageShown = page => until(() => asked(page, () => window.__auth?.shown != 
 const retryShown = page => until(() => asked(page, () => !!document.querySelector('#lifeStartup:not([hidden]) button')), '다시 확인 on the first screen');
 const appOpen = page => asked(page, () => !document.querySelector('#lifeApp').hidden);
 const listReady = page => until(() => asked(page, () => document.querySelector('#lifeMain')?.dataset.mode === 'home' && document.querySelector('#homePosts')?.getAttribute('aria-busy') === 'false'), 'the list');
+// The page waits for no Web Lock it asked for: what a timer of this instant started has taken its first step.
+const locksAnswered = page => until(() => asked(page, () => window.__auth.locks.every(row => row.answered)), 'the Web Locks the page asked for to be answered');
 // A slow connection: every held account check is answered `delay` ms after it went out (on the page's clock), until
 // `done` holds. The clock is moved only to the next instant an answer is due; then the test waits for what follows.
+// Before the clock leaves an instant, what is already due at that instant runs and is waited for (runFor(0), then
+// the page's lock requests). On a real clock it would have run at once, seconds before the answer; the standing
+// clock keeps it back (a 0 ms timer armed while the clock stands fires only when the test moves the clock), and one
+// move would start it in the same real moment in which the answer is sent. That is the app's post sync: the mounted
+// screen arms its first pass with a 0 ms timer, the pass asks for its Web Lock and then, in that same turn, for
+// the account (blog-sync.js schedule, withLock, cycle). While a check is out it shares that request
+// (platform-auth verifiedUser) and no request of its own goes out; once the answer has come it sends its own. Moved
+// in one step, which of the two it was depended on a few real milliseconds: when the lock took 5–30 ms longer than
+// usual, a fourth check was recorded at the instant the third was answered (2026-12-02, once under load).
 async function answerAfter(page, delay, done) {
   for (let turn = 0; turn < 60; turn++) {
     if (await done()) return;
@@ -103,7 +125,7 @@ async function answerAfter(page, delay, done) {
     const waiting = seen.checks.map((row, index) => ({ index, due: row.at + delay })).filter(row => seen.checks[row.index].ended === null && !seen.sent[row.index]);
     if (waiting.length) {
       const due = Math.min(...waiting.map(row => row.due));
-      if (due > seen.now) await page.clock.runFor(due - seen.now);
+      if (due > seen.now) { await page.clock.runFor(0); await locksAnswered(page); await page.clock.runFor(due - seen.now); }
       for (const row of waiting.filter(row => row.due === due)) await page.evaluate(index => window.__authSend(index), row.index);
     }
     const mark = JSON.stringify([seen.checks.length, seen.checks.filter(row => row.ended !== null).length]);
@@ -303,6 +325,8 @@ async function main() {
       // opening asks as often as the ordinary one: what follows uses the try's answer while the opening's budget lasts
       // (platform-auth beginStartup: the budget grows with the check's limit, here to 20 s). With a budget of 10 s for
       // every opening, the answer that took 12 s is too old at once and everything that follows asks again.
+      // (The post sync's first pass begins while the third check is out and shares its request: see answerAfter.
+      // A pass that sent a request of its own would be a fourth row at 24 s.)
       assert.deepEqual(rows(seen), [[0, 'aborted', 10000], [12000, 'answered', 12000], [24000, 'answered', 12000]], 'after the check that was given up: as many checks as the ordinary opening, each answered after its 12 s');
       assert.equal(now - seen.checks[0].at, 36000, 'the app was shown when the last of them was answered');
       assert.equal(await page.locator('#lifeStartup').isVisible(), false);
