@@ -173,10 +173,13 @@
     function alive(expected, uid) {
       if (closed || expected !== epoch || (uid && user?.id !== uid)) throw fault('request_cancelled');
     }
-    // The account check itself (GET /auth/v1/user) is given up after the limit, so a stalled request does
-    // not keep the SDK's session lock and every later check behind it. Reading the user is safe to abandon
-    // and repeat. Nothing else is limited here: a token refresh in particular is never cut short (its
-    // answer may already have replaced the refresh token on the server).
+    // The account check itself (GET /auth/v1/user) is given up after the limit: the SDK puts no time limit on
+    // its requests, so one that never answers would stay out for good, and with it the SDK call that waits
+    // for it and every check that joined it here (verifiedUser shares a check that is out). The bundled SDK
+    // (auth-js 2.119.2) holds no session lock unless one is passed to it, and none is: its own calls run side
+    // by side and none queues behind a stalled one. Reading the user is safe to abandon and repeat. Nothing
+    // else is limited here: a token refresh in particular is never cut short (its answer may already have
+    // replaced the refresh token on the server).
     // The server revoke of the owner's logout (POST /auth/v1/logout) has no timer of its own. It only
     // carries a signal, so a logout given up at its limit (see signOut) can drop the request it left behind:
     // the local session is gone by then and the revoke is best effort.
@@ -196,8 +199,9 @@
       return env.fetch(input, { ...init, signal: controller.signal }).finally(() => { if (checking) clearTimer(timer); out.delete(controller); });
     }
     // 다시 확인 while an earlier check has not been answered: that check is given up, so the new one is a new
-    // request and does not wait behind it (the SDK runs one session operation at a time). Its answer, should
-    // one still arrive, is not used (see checkWithServer).
+    // request and does not join it (a check that is out is shared here, see verifiedUser; the SDK itself
+    // would not hold the new one back). The earlier check's answer, should one still arrive, is not used
+    // (see checkWithServer).
     function abandonUserChecks() {
       abandoned += 1; pendingUser = null;
       for (const controller of [...userChecks]) controller.abort();
