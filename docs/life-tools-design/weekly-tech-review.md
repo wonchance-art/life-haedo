@@ -6,6 +6,119 @@
 
 **보안 권고 확인 절차(3회차 추가):** OSV 일괄 조회 0건은 안전 근거가 아니다. 3회차에 DOMPurify GHSA-qm7q·fast-xml-parser GHSA-7cfw가 OSV에 아직 없었고 각 저장소 Security 탭에만 있었다. 동봉·Edge 의존성마다 **GitHub 저장소 Security 탭(advisories)** 을 함께 읽는다.
 
+## 주간 기술 동향 점검 — 2026-12-07 (6회차)
+
+기준: 저장소 `main` 68f6c908(`haedo-v226`, 12-03 병합 #269). 5회차 기준(53b77b1) 뒤로 앱에 들어온 것은 v225(#267: DOMPurify 3.5.0, supabase-js 2.119.2, 로그아웃 순서)와 v226(#269: 로그아웃 대기 상한 5초)이다. `supabase/functions/`와 `deno.lock`은 바뀌지 않았다. 조사 담당 셋(동봉·Edge 의존성 / 브라우저·표준 / Supabase·Anthropic)이 읽기 전용으로 조사했고, 총괄이 npm registry로 주요 판·게시일을 다시 확인했다. 확인일은 모두 2026-12-07이고, 아래에는 5회차 뒤에 생기거나 바뀐 것만 적는다.
+
+**도구 제약:** `gh api repos/<소유자>/<저장소>/security-advisories`·`/releases`와 GitHub `releases.atom`은 이번에도 HTTP 403이다(이 세션에 연결되지 않은 저장소). 그래서 Security 탭과 릴리스 쪽은 WebFetch로 읽었다(요약을 거치므로 원문 그대로가 아닌 곳이 있다). npm registry·tarball·OSV는 열려 있어 판 사이 차이는 tarball을 풀어 `diff`로 읽었다. chromium.googlesource.com의 기록 보기는 로그인 요구로 막혀 GitHub 커밋 검색과 chromiumdash로 대신했다.
+
+### 1. 동봉 라이브러리·Edge 의존성
+
+| 항목 | 바뀐 점 | 앱 영향 | 분류 | 출처 |
+|---|---|---|---|---|
+| DOMPurify 3.5.0(`vendor/dompurify/manifest.json:3`) | **3.5.1(12-02).** `WHOLE_DOCUMENT` 오류 3건, `body`·`html` 노드 입력의 루트 처리, `IN_PLACE`의 `<selectedcontent>` 보강이다. 보안 수정 표기와 새 권고는 없다(Security 탭 맨 위는 11-23 GHSA-hrxw 그대로) | 유일한 호출 `assets/life/source-markdown.js:192`는 문자열 입력 + `RETURN_DOM_FRAGMENT`다. `dist/purify.js` 차이를 읽었고, 돌려주는 fragment는 두 판에서 같다. `IN_PLACE`·`WHOLE_DOCUMENT`·`SAFE_FOR_TEMPLATES`·`addHook`은 `assets/`에서 0건이다 | 관찰(다음 vendor 갱신 후보 3.5.1, 보안 사유 없음) | https://github.com/cure53/DOMPurify/releases , https://github.com/cure53/DOMPurify/security/advisories |
+| supabase-js 2.119.2(`vendor/supabase/README.md:1`) | 2.120.0(11-30) 뒤로 새 판이 없다. 하위 패키지 `src` 차이: auth-js는 주석과 SIWS 메시지 한 글자, supabase-js는 `global.clientInfo` 옵션 추가, postgrest-js는 주석, storage-js·realtime-js·functions-js는 판 상수뿐이다. `_signOut`·세션·갱신 코드는 그대로다. Security 탭 0건 | 앱의 `createClient`(`assets/platform-auth.js:211`)는 `global.headers`만 넘긴다. `clientInfo`·web3 로그인은 0건이다 | 관찰(갱신 사유 없음) | https://github.com/supabase/supabase-js/releases |
+| @tiptap/* 3.32.2, prosemirror-view 1.42.9 외(`vendor/tiptap/package-lock.json`) | tiptap은 3.35.1 그대로다. **prosemirror-view 1.44.1(12-04):** "Safari에서 Enter로 조합을 확정할 때의 키 이벤트 순서 우회를 복구(1.43.0에서 멈췄음)", "단순 터치 탭이 클릭 처리를 다시 실행(1.43.0에서 멈췄음)", 문단 사이 클릭 선택 수정. prosemirror-transform 1.12.8·prosemirror-history 1.5.3(12-04)도 나왔다. 새 권고는 없다 | 번들은 아직 화면에 연결되지 않았다(B2 대기). 동봉판 1.42.9는 1.43.0 이전이라 두 회귀가 없다. **5회차 총괄 결정의 하한 "1.44.0 이상"은 두 회귀(Safari 한글 조합 뒤 Enter, 터치 탭)를 안은 판을 허용한다.** 아래 총괄 판정에서 1.44.1로 올린다 | 관찰(B2 연결 때 하한 1.44.1) | https://prosemirror.net/docs/changelog/ , https://registry.npmjs.org/prosemirror-view |
+| undici 7.30.1(`haedo-naver-blog`·`haedo-discovery-private` `deno.lock`, `tests/fixtures/naver-extractor/package-lock.json`) | **7.30.4(12-04)가 권고 13건을 고쳤다**(High 7, Medium 4, Low 2: 리다이렉트의 TLS `servername` 재사용, HTTP/1.1 응답 해석기 단언 실패, 캐시 인터셉터 등). 7.30.5(12-04)는 RISC-V SIMD 끄기뿐이고 npm `seven` 태그가 가리킨다. 잠긴 7.30.1은 권고 범위 안이다. OSV에는 이 권고들이 없다(404) | 취약 조건은 모두 undici 클라이언트로 요청을 보낼 때다. 두 함수는 `npm:cheerio@1.2.0/slim`만 불러오고(`haedo-naver-blog/index.ts:5`, `haedo-discovery-private/index.ts:4`), cheerio 1.2.0의 `slim.js`에는 undici import가 없다. `supabase/functions`·`assets`의 직접 사용은 0건이다 | 관찰(다음 Edge 배포 때 lock 목표를 7.30.2에서 **7.30.5**로) | https://github.com/nodejs/undici/security/advisories , https://registry.npmjs.org/undici |
+| **cheerio 전이 의존성(새 항목):** domutils 3.2.2, dom-serializer 2.0.0, css-what 6.2.2(두 `deno.lock`, naver-extractor lock) | **12-02~12-03 권고 11건.** domutils 6건(깊게 중첩된 문서에서 `find()`·`findAll()` 2차 시간, `findOne()`·텍스트 추출 스택 넘침, `getFeed()` 증폭 등), dom-serializer 2건(약 6,000단 중첩에서 `render()` 스택 넘침, `noscript` 등의 텍스트가 이스케이프 없이 직렬화), css-what 3건(공격자가 선택자 문자열을 넣을 때). 패치는 domutils 4.1.0, dom-serializer 3.1.2, css-what 8.1.0에만 있고, cheerio 1.2.0의 범위(`domutils ^3.2.2`, `dom-serializer ^2.0.0`)로는 받을 수 없다. cheerio 최신은 1.2.0(01-23) 그대로다 | 두 함수는 외부 HTML을 이 경로로 해석한다(`haedo-naver-blog/extractor.mjs:92-133`, `haedo-discovery-private/article-intake.mjs:183-203`). 선택자는 모두 코드에 고정돼 있고 `getFeed()`는 쓰지 않는다. `.html()` 결과는 `htmlText`가 다시 해석해 글자만 돌려주므로 직렬화 권고의 조건(결과를 HTML로 표시)에 닿지 않는다. **총괄 로컬 실험(Node 22.23.5, 저장소의 cheerio 1.2.0 `/slim`, 두 해석기 직접 호출):** 1,000단은 정상(45ms), 6,000단·20,000단은 `RangeError`로 끝난다(41ms·965ms), **100,000단(1.1 MiB)은 `RangeError`까지 약 25초가 걸린다.** 입력 상한(4 MiB·2 MiB) 안에서 가능한 깊이다. 남는 영향은 조작된 문서 한 건의 가져오기가 실패하거나 Edge CPU 한도에 걸리는 것이다. 입력은 소유자가 고른 네이버 블로그와 고정된 출처(MIT News·출판사 RSS)의 글이다 | 관찰(패치 경로 없음. 아래 총괄 판정 2번) | https://github.com/fb55/domutils/security/advisories , https://github.com/cheeriojs/dom-serializer/security/advisories , https://github.com/fb55/css-what/security/advisories |
+| js-yaml 5.5.0(`vendor/js-yaml/manifest.json:3`) | **5.5.1(12-06)과 GHSA-2xrw-5p2q-h55j(High, 12-06).** 권고 대상은 3.x(3.15.3 미만)·4.x(4.3.3 미만)의 `load`다(시퀀스 키에 같은 별칭을 반복하면 힙 고갈). 권고문은 5.x 기본 설정은 해당하지 않고 `legacyMapTag`를 켜면 같은 동작이라고 적는다. 5.5.1은 그 경우를 20개·256자로 자르고 `...` 뒤 같은 줄 내용을 거절한다. OSV에는 없다(404) | 호출은 `assets/life/source-markdown.js:59-67` 한 곳이다. `JSON_SCHEMA.withTags(yaml.realMapTag)`라 `legacyMapTag`가 아니고, `maxAliases: 0`에 별칭·앵커·태그가 있는 이벤트는 `load` 전에 거절한다(`:63-66`). 입력 상한은 64 KiB다. `dump` 호출은 0건이다 | 무관(보안) / 관찰(다음 vendor 갱신 후보 5.5.1) | https://github.com/nodeca/js-yaml/security/advisories/GHSA-2xrw-5p2q-h55j |
+| fast-xml-parser 5.12.1(`haedo-rss/vendor`) | 새 판·새 권고 없음. 전이 의존성 xml-naming 0.3.1(11-27, lock은 0.3.0)이 `nmTokens` 정규식 역추적을 고쳤다 | fast-xml-parser는 xml-naming의 `qName`만 DOCTYPE 해석에서 쓰고, 앱은 해석 전에 `<!DOCTYPE`을 거절한다(`haedo-rss/feed.mjs:86`, `haedo-news-wide/xml.mjs:49`) | 무관 | https://github.com/NaturalIntelligence/fast-xml-parser/security/advisories |
+| Quill 2.0.3, markdown-it 15.0.3, idb 8.0.3, fflate 0.8.3, Pretendard 1.3.9, cheerio 1.2.0, daisyUI 5.7.16, lucide-static 1.51.0 | 새 권고 없음. lucide-static만 1.88.0(12-05, 아이콘 추가)까지 나왔다 | 5회차 판정 유지 | 무관 | npm registry, 각 저장소 Security 탭 |
+| Playwright 1.63.0(`tests/browser-ci/package.json:9`, CI 검사 도구) | 1.65.2(12-01, Chromium 159.0.8154.6). 1.64.1이 Chromium 156(아래 `scrollend` 변경의 첫 판)을 싣는다 | 배포물에 들어가지 않는다. CI는 Chromium 153이라 156 이후 동작(고정 뒤 `scrollend`)을 돌리지 못한다. 해당 검사는 두 경우를 모두 단언한다(`tests/news-wide-search-browser.cjs:770`) | 관찰(CI 판올림은 따로 정한다. 올리면 등록 브라우저 검사 전체를 다시 돌려야 한다) | https://registry.npmjs.org/playwright |
+
+### 2. Safari·WebKit·Apple
+
+| 항목 | 바뀐 점 | 앱 영향 | 분류 | 출처 |
+|---|---|---|---|---|
+| Apple 보안 릴리스 | 11-30 이후 새 항목은 12-02 HomeView 27.2.2(CVE 없음) 하나다. iOS·iPadOS·macOS는 27.2.1(11-09)이 그대로 최신이다 | — | 무관 | https://support.apple.com/en-us/100100 |
+| **Safari 27.3: 정식 출시되지 않았다** | iOS·iPadOS·macOS 27.3 **beta 3**(11-30)이 올랐다. RC·정식은 없다. Safari 릴리스 노트 JSON은 "Beta" 제목과 Last-Modified 11-14 그대로다. OS beta 3 노트의 WebKit 항목은 macOS의 앱 제어 권한 관련 수정(192510863) 하나다 | `color-scheme: light` 그대로(`assets/app.css:3`, `assets/life/ui.css:4`) | 관찰(정식 출시 대기) | https://developer.apple.com/news/releases/rss/releases.rss , https://developer.apple.com/tutorials/data/documentation/safari-release-notes/safari-27_3-release-notes.json |
+| Safari Technology Preview·WebKit 블로그 | STP 257(11-18)과 WebKit 글 11-18이 여전히 마지막이다 | — | 무관 | https://webkit.org/feed/ |
+
+### 3. Chromium
+
+| 항목 | 바뀐 점 | 앱 영향 | 분류 | 출처 |
+|---|---|---|---|---|
+| **Chrome 158 stable 158.0.8127.107/.108(데스크톱 12-01)** | **보안 수정 229건: Critical 21, High 182, Medium 21, Low 5.** "in the wild" 문장은 없다. IndexedDB(Critical CVE-2026-141839), ServiceWorker(High 5건), CacheStorage, Editing(Critical), Navigation(Critical), Layout(Critical) 등 앱이 쓰는 기능의 구성요소가 들어 있다. Extended Stable 156.0.8078.129(12-01)는 151건이다 | 모두 브라우저 쪽 결함이라 앱 코드로 막을 수 없다. 소유자 Mac Chrome 업데이트 몫이다. iPad·iPhone Chrome은 WebKit이라 해당하지 않는다 | 관찰(소유자: Mac Chrome 158.0.8127.107 이상) | https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html |
+| Chrome 159: 정식 stable 전(일정 12-08) | early stable 159.0.8154.58/.59(12-02, 일부 사용자)와 iOS 159.0.8154.57(12-02, 보안 항목 표기 없음)만 나왔다. chromestatus 159 목록은 5회차와 같은 14건이다 | 대조 결과 닿는 것이 없다(`AccentColor` 시스템 색·`cssRules`·`scroll-snap`·SW `addRoutes`·Sanitizer 모두 0건) | 무관(정식판은 다음 회차) | https://chromereleases.googleblog.com/2026/12/early-stable-update-for-desktop.html , https://chromestatus.com/api/v0/features?milestone=159 |
+| **`scrollend`와 스크롤 고정: 156에서 바뀌었다(12-02 기록의 원인 확정)** | Chromium 커밋 5df6fb0767 "Fire scrollend event after layout scroll clamping and anchoring"(crbug 482681552). 레이아웃 변화로 스크롤이 고정·앵커 조정될 때 `scroll`만 보내던 것을, 진행 중 애니메이션·제스처가 없으면 `scrollend`도 보낸다. 첫 판은 156.0.8070.0이다. 되돌림 커밋은 제목 검색으로 찾지 못했다 | `assets/life/discovery-ui.js:745-746`의 주석("Chromium 153 sends none, Chrome 158 does")과 맞는다. 앱은 양쪽을 처리한다(`:754`, `:2069`). 코드 변경은 필요 없다. [12-02 기록](../design-review/ci-failures/2026-12-02-news-wide-scrollend.md)에 출처를 덧붙였다 | 관찰(원인 확정) | https://chromiumdash.appspot.com/fetch_commit?commit=5df6fb0767afb2d104a9d5a8aa4172775ef3f75f , https://chromium-review.googlesource.com/c/chromium/src/+/8428159 |
+| CI 153과 로컬 158 사이의 그 밖의 차이 | 154: `AbortController` 사유를 Response·스트림에도 전달. 156: IndexedDB SQLite 백엔드(새 저장소만, 단계 배포). 157: WebSocket 페이지의 bfcache 진입 | `abort()`는 모두 사유 없이 부른다. WebSocket·Realtime은 0건이다. IndexedDB는 `assets/life/storage.js:304` 한 곳에서 연다. 로컬 158의 새 프로필은 SQLite 백엔드일 수 있다(켜져 있는지는 확인하지 못함) | 관찰(IndexedDB 시간·순서에 기대는 검사가 한쪽에서만 실패하면 이 차이부터 본다) | https://chromestatus.com/api/v0/features?milestone=154 , https://chromestatus.com/api/v0/features/5161589557821440 |
+
+### 4. Supabase
+
+| 항목 | 바뀐 점 | 앱 영향 | 분류 | 출처 |
+|---|---|---|---|---|
+| Auth | 정식 판은 v2.199.0(11-25) 그대로다. v2.199.1-rc(12-02·12-04)의 내용은 MFA 마지막 인증 수단 제거 방지 하나다 | `assets/`의 `mfa`·`aal`은 0건이다 | 무관 | https://github.com/supabase/auth/releases |
+| Storage v1.101.2–v1.104.3(11-30~12-04) | S3 `If-None-Match` 준수, JWKS 캐시 무효화, imgproxy v4(1.104.0), **서명 URL 토큰에 `exp` 필수(1.104.1)**, 그 밖은 성능·큐 관리다. Breaking·보안 표시는 없다 | 앱은 `upload`·`download`·`remove`만 쓴다(`assets/life/blog-remote.js:296,308,328,349` 등). Edge 함수는 `/storage/v1/object/…`만 쓴다. `createSignedUrl`·`object/sign`·`render/image`는 0건이다 | 무관 | https://github.com/supabase/storage/releases |
+| PostgREST v16.7(12-05) | `PGRST205` 오류에서 `hint`를 뺐다. `Retry-After`가 항상 `0`이던 문제를 고쳤다 | 앱은 `error.code`만 비교하고 `hint`를 읽지 않는다. `retry-after`를 읽는 곳은 네이버 응답용 한 곳뿐이다(`haedo-naver-blog/harvest-network.mjs:7`) | 무관 | https://github.com/PostgREST/postgrest/releases/tag/v16.7 |
+| Edge Runtime 1.81.0(12-04) | worker 재사용 여부 노출 하나다. Deno 판올림은 없다 | 앱 함수는 worker를 직접 만들지 않는다 | 무관 | https://github.com/supabase/edge-runtime/releases |
+| 보안 권고·Changelog·레거시 키 | 11-30 뒤로 새 권고가 없다. Changelog 새 항목은 Data API의 ES256 검증 속도 개선(프로젝트 업그레이드 조건), Storage Versioning·Lifecycle(공개 알파, 버킷별로 켬), Kotlin SDK v4다. 레거시 키 문구는 "early 2027" 그대로다. Auth 옛 세션 무효화(v2.198.0)의 호스팅 적용 공지는 여전히 없다 | 2·5회차 판정 유지 | 무관 / 관찰(유지) | https://supabase.com/changelog , 각 저장소 Security 탭 |
+| **Auth 세션의 기본 수명(v226의 남은 한계에 대한 문서 확인)** | 새 변경이 아니라 문서 확인이다. "By default, it lasts indefinitely", "refresh tokens never expire but can only be used once", "all sessions are active until the user signs out". time-box·inactivity timeout·single session은 "only available on Pro Plans and up"이다. 설정을 바꿔도 세션을 바로 끊지 않고 다음 갱신 때 검사한다. JWT 만료 기본값은 1시간이고, 로그아웃이 성공해도 access token은 만료까지 유효하다. 재사용 간격 기본값은 10초다 | v226에서 로그아웃이 5초 상한에 닿으면 서버 폐기 요청이 생략·중단된다(`assets/platform-auth.js:26,411-424`). **그 세션은 설정이 없으면 서버에서 자동으로 끝나지 않는다.** 기기에는 토큰이 남지 않으므로, 로그아웃 전에 refresh token이 복사된 경우에만 쓰일 수 있다 | 관찰(소유자 결정, 아래) | https://supabase.com/docs/guides/auth/sessions , https://supabase.com/docs/guides/auth/signout |
+
+### 5. Anthropic API
+
+| 항목 | 바뀐 점 | 앱 영향 | 분류 | 출처 |
+|---|---|---|---|---|
+| 모델 수명·요금·API 판·보존 | 변동 없음. `claude-haiku-5-5`·`claude-sonnet-5-5`는 Active, API 판은 `2026-10-21`, 요금과 보존 문서도 그대로다. Sonnet 4.5는 11-30에 퇴역했다 | 앱은 두 5.5 모델만 쓴다(`supabase/functions/haedo-ai/handler.mjs:48-49`). 단가 표(`supabase/migrations/20261104090000_life_ai_usage.sql:56-64`)와 일치한다 | 무관 | https://platform.claude.com/docs/en/about-claude/model-deprecations , https://platform.claude.com/docs/en/about-claude/pricing |
+| 릴리스 노트 11-30~12-04 | Opus 4.8 fast mode 제거, Analytics·Compliance API, Bedrock Managed Agents, Terraform provider(beta), Inference hooks File checks(beta). Messages API 형식 변경은 없다 | 앱 요청은 `model`·`max_tokens`·`system`·`messages`·`output_config`뿐이다(`handler.mjs:230-258`) | 무관 | https://platform.claude.com/docs/en/release-notes/overview |
+| 요금 주석 | 요금표의 Sonnet 5.5 캐시 읽기는 기본 입력가의 0.05배다(언제 바뀌었는지는 확인하지 못함) | `handler.mjs:279` 주석은 "reads 0.1x"라고 쓴다. 코드는 읽기를 1배, 쓰기를 2배로 세고(`:287`) 앱은 `cache_control`을 보내지 않으므로 과소 계상은 없다 | 관찰(다음에 `haedo-ai`를 고칠 때 주석 정정) | https://platform.claude.com/docs/en/about-claude/pricing |
+
+### 6. 접근성·보안 표준
+
+| 항목 | 바뀐 점 | 앱 영향 | 분류 | 출처 |
+|---|---|---|---|---|
+| W3C WAI·뉴스·TR | WAI 뉴스는 11-10 글이 최신이다. TR은 Web App Manifest WD 12-04(편집성 둘), HTML-AAM 1.0 WD 12-04(날짜 입력의 ATK 매핑), Core-AAM 1.2 CRD 12-03(변경 목록 미확인)이 새로 나왔다. w3c/aria의 12-02~12-04 커밋은 image 역할의 이름 필수 명확화와 암묵적 `aria-setsize` 조건 정정이다 | manifest는 `display: standalone`과 아이콘뿐이다. `role="img"`는 모두 `aria-label`이 있다(`assets/life/discovery-ui.js:1539`, `assets/life/schedule-ui.js:152`). `aria-setsize`는 0건이다. ATK 매핑은 Apple 기기와 무관하다 | 무관 | https://www.w3.org/WAI/news/ , https://www.w3.org/TR/appmanifest/ , https://www.w3.org/TR/html-aam-1.0/ |
+| OWASP | owasp.org는 "The most current released version is the OWASP Top 10 2025"라고 쓴다. 2026판·RC의 공식 언급은 없다 | — | 관찰(미확인 유지) | https://owasp.org/projects/top-ten |
+
+### 5회차 관찰 항목 현황
+
+- **DOMPurify 3.5.0·supabase-js 2.119.2:** v225(12-02)에서 반영했다. 그 뒤 3.5.1·2.120.0이 나왔고 둘 다 앱 호출 경로의 동작 차이가 없다.
+- **tiptap·prosemirror(B2):** 미연결. 후보 판이 바뀌었다(아래 판정 1번).
+- **undici lock:** 미반영(7.30.1). 목표가 7.30.5로 바뀌었다.
+- **Safari 27.3·`only light`:** beta 3까지만 나왔다. 결정 시점이 오지 않았다.
+- **Chrome 159 정식:** 12-08 예정. 다음 회차에 본다.
+- **Auth 옛 세션 무효화(v2.198.0):** 호스팅 적용 공지는 여전히 없다.
+- **`haedo-blog-publish`·`haedo-ai` 재배포:** 총괄이 운영 함수 목록을 읽기 조회했다(2026-12-07). `haedo-blog-publish` 11-05 14:48 UTC(v4), `haedo-ai` 11-04 18:27 UTC(v4)로 5회차와 같다. 재배포되지 않았다.
+
+### 총괄 판정 (2026-12-07)
+
+- **적용 필요:** 이번 회차에도 없다. 새 권고 가운데 앱의 실제 사용 조건에 닿는 것은 cheerio 전이 의존성의 깊은 중첩 문서뿐이고, 올릴 판이 없다.
+- **관찰(다음 작업에 묶음):**
+  1. **B2 판 결정 갱신(5회차 총괄 결정 3번을 대체):** B2 연결 때 tiptap 3.35 계열 최신 패치(오늘 기준 3.35.1)에 **prosemirror-view 1.44.1 이상**, prosemirror-transform 1.12.8 이상, prosemirror-history 1.5.3 이상, prosemirror-model 1.25.13 이상을 lock에 명시한다. 1.43.0·1.44.0은 쓰지 않는다(Safari 한글 조합 뒤 Enter와 터치 탭의 회귀). 소유자 결정(11-24)의 목적인 한글 조합 수정은 그대로 지킨다. B2 실기기 확인 항목에 "Safari에서 한글 조합 직후 Enter가 줄바꿈 한 번으로 끝나는지"와 "iPad·iPhone에서 탭으로 커서가 놓이는지"를 넣는다.
+  2. **cheerio 전이 의존성:** 관찰로 둔다. 근거는 세 가지다. 입력이 소유자가 고른 블로그와 고정 출처의 글이다. 실패는 그 한 건의 가져오기에 그친다(예외가 잡혀 실패 상태로 기록됨, `harvest-worker.mjs:172`, `haedo-discovery-private/handler.mjs:70-71`). 고칠 판이 없다. 다만 로컬 실험에서 100,000단 문서가 약 25초를 썼으므로, **다음 Edge 배포 묶음(undici lock)에서 해석 전에 중첩 깊이를 거절하는 방어를 함께 넣을지 정한다.** 그때 확인할 것: Edge CPU 한도로 worker가 끊긴 가져오기 작업이 같은 문서를 되풀이해 잡지 않는지(임대 만료 뒤 재시도 횟수). cheerio 새 판이 먼저 나오면 그것으로 대체한다.
+  3. 다음 Edge 배포 때 undici lock을 7.30.5로 올린다(직접 사용 0건이라 급하지 않다).
+  4. 다음 vendor 갱신 후보: DOMPurify 3.5.1, js-yaml 5.5.1, supabase-js 2.120.0. 셋 다 보안 사유가 없어 단독 출시는 하지 않는다. `sw.js` CACHE 판올림은 통합 담당이 한다.
+  5. CI의 Playwright·Chromium(1.63.0·153)은 그대로 둔다. 올리는 일은 등록 브라우저 검사 전체의 재확인이 필요한 별도 작업이다. 로컬 158과의 차이는 [12-02 규칙](../../AGENTS.md)대로 두 판에서 재현해 가른다.
+  6. Safari 27.3 정식, Chrome 159 정식(12-08), cheerio 새 판은 다음 회차에 다시 본다.
+- **소유자 확인·승인:**
+  1. **Mac Chrome을 158.0.8127.107 이상으로 업데이트한다**(12-01 보안 수정 229건, Critical 21건). 5회차의 기준(.88)이 올랐다. iPad·iPhone Chrome은 App Store의 159.0.8154.57이 최신이다. Apple OS는 27.2.1이 그대로 최신이다.
+  2. **Supabase Auth 세션 설정 결정**(대시보드 Auth → Sessions, Pro 요금제 이상에서만 가능). 지금처럼 비워 두면 로그아웃 상한에 걸려 폐기되지 않은 서버 세션이 기한 없이 남는다.
+     - 비활성 만료(inactivity timeout) N: N 동안 열지 않은 기기는 다시 로그인한다. 남은 세션이 끝나는 유일한 자동 경로다.
+     - 기간 제한(time-box) N: 쓰고 있는 기기도 N마다 다시 로그인한다.
+     - 사용자당 세션 하나: 세 기기를 함께 쓰는 11-01 지시와 충돌하므로 권하지 않는다.
+     - 요금제와 현재 값은 이 조사에서 읽지 않았다. Free 요금제면 선택지가 없고, 로드맵 12-03의 다음 묶음 3번(느린 연결에서도 폐기 요청 전달)이 유일한 보완이다.
+  3. `haedo-blog-publish`·`haedo-ai` CLI 재배포(`--no-verify-jwt`)는 여전히 남은 일이다. B2 출시 전에 필요하다.
+  4. Safari 27.3 정식 출시 때 `color-scheme: only light` 여부를 결정한다(4회차 그대로).
+
+### 미검증·한계
+
+- 권고 API와 GitHub 릴리스 API가 403이라 Security 탭·릴리스 쪽을 WebFetch 요약으로 읽었다. DOMPurify·undici Security 탭은 1~2쪽만 읽었다. 권고 본문은 일부만 읽었다(undici 14건 중 2건, domutils 6건 중 2건, css-what 3건 중 1건). 나머지는 제목과 릴리스 노트로 판단했다.
+- OSV에는 undici 12-04 권고, js-yaml GHSA-2xrw, fast-xml-parser GHSA-g62r가 없다(404). 일괄 조회 0건은 이번에도 안전 근거가 아니다.
+- 깊은 중첩 실험은 Node 22에서 두 해석기를 직접 부른 것이다. 실제 Edge 런타임(Deno)의 스택 깊이·CPU 한도, worker가 끊긴 뒤 가져오기 작업의 재시도 동작은 확인하지 않았다.
+- prosemirror-view 1.44.1의 Safari 한글 조합 + Enter 동작은 소스 차이로만 읽었다. 실기기 확인은 B2 때 한다.
+- js-yaml 5.5.1의 `...` 거절이 앱 화면에 내는 차이는 실행으로 확인하지 않았다.
+- supabase-js UMD 산출물끼리는 압축 때문에 직접 대조하지 못했고, 하위 패키지 `src`와 의존성 범위로 대신 확인했다.
+- Chrome 158.0.8127.109(12-02)는 chromiumdash에만 있어 변경 내용을 확인하지 못했다. `scrollend` 커밋의 되돌림 여부는 제목 검색으로만 확인했고 diff는 읽지 못했다. Safari가 스크롤 고정 뒤 `scrollend`를 보내는지는 공식 기록을 찾지 못했다.
+- 운영의 Auth 세션 설정·요금제·호스팅 판·S3 프로토콜 상태는 읽지 않았다. 총괄은 함수 목록과 배포 시각만 읽었다.
+- Sessions 문서는 WebFetch 요약과 문서 검색 도구의 원문 사이에 문장 차이가 있었다. 위 인용은 문서 검색 도구의 원문 기준이다.
+
+### 자가개선 (지난 주 작업)
+
+- **지시서에 확인하지 않은 가정을 사실처럼 썼다(두 번):** 12-03 지시서의 "상한 뒤 정리가 SDK 세션 잠금 뒤에서 멈춘다"와 "가짜 시계가 새어 열기 예산을 넘겼다"는 둘 다 틀렸고 작업자가 코드와 실행으로 바로잡았다. → `AGENTS.md` 운영에서 배운 점에 한 줄(2026-12-07): 지시서의 원인·내부 동작 서술은 확인한 것과 가정을 구분해 적고, 작업자는 가정부터 확인한다.
+- **공용 검사 도우미의 기본값 변경:** 검수 두 회차에서 각각 새 누락이 나와 철회했다. 규칙은 12-02에 넣었고, 이번에 그 문장을 줄였다.
+- **검사마다 다른 기본 주소:** 서버를 4173에 띄우고 기본 주소가 4184인 검사 7개를 돌려 전부 `ERR_CONNECTION_REFUSED`가 났다. 5회차의 "서버 없이 돌린 검사"와 같은 종류인데, 그때의 방지책은 저장소 밖 스크립트라 이번 경우를 막지 못했다. → `README.md`의 브라우저 검사 줄에 "`BASE_URL`을 생략하지 않는다, 전부 연결 거부인 출력은 검사 결과가 아니다"를 넣었다.
+- **작업자의 환경 서술을 그대로 받지 않기:** 작업자가 "로컬에는 158만 있다"고 보고했으나 153 실행 파일이 있었다. 검수자와 통합 확인은 153으로 돌렸다. 추가 규칙은 없다(12-02 규칙 "실제 브라우저 판 기록, 두 판에서 재현"이 이미 있다). 지시서에 두 실행 파일 경로를 적는다.
+- **5회차 판정의 빈틈이 이번에 드러났다:** 5회차 총괄 결정 "prosemirror-view 1.44.0 이상"은 릴리스 노트의 수정 항목만 보고 정했고, 그 판이 1.43.0의 회귀를 안고 있는지는 보지 않았다. 12-04의 1.44.1 노트가 알려 줬다. → 아직 연결하지 않은 라이브러리의 판 결정은 "착수 때의 최신 패치"로 적고 특정 하한을 근거로 삼지 않는다. 착수 때 그 판 뒤의 수정 노트(회귀 표시)를 다시 읽는다.
+
 ## 주간 기술 동향 점검 — 2026-11-30 (5회차)
 
 기준: 저장소 `main` 53b77b1(`haedo-v224`, 11-24 병합 #265). 4회차 기준(8c3c54f) 뒤로 앱에 들어온 것은 v223(#264)과 v224(#265)다. `assets/life/post-markdown.js`에 브라우저 전용 해석 캐시(최근 정확한 문자열 4개, `structuredClone` 사본)가 생겼고, md-v1 글을 Quill 편집기에서 고친다. `vendor/`와 `supabase/functions/*/deno.lock`은 바뀌지 않았다. 조사는 읽기 전용이다(저장소 편집·운영 DB 조회 없음). 확인일은 모두 2026-11-30이고, 11-23 이후 새로 생기거나 바뀐 것만 적는다.

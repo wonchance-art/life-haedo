@@ -50,3 +50,11 @@
 
 - 이 컨테이너의 로컬 실행은 CI와 다른 브라우저 판(158)으로 돈다. 실행 기록에는 경로 이름이 아니라 `browser.version()`을 적는다. CI와 같은 판으로 견줄 때는 `/opt/pw-browsers/headless_shell_as_downloaded/chrome-headless-shell`(153.0.8010.12)을 쓸 수 있다.
 - 다른 검사가 153과 158의 차이에 기대는지는 조사하지 않았다. 같은 날 158로 돌린 등록 브라우저 검사 194개 실행 중 이 검사만 이 차이로 실패했다.
+
+## 후속(2026-12-07): 브라우저 쪽 변경의 출처
+
+주간 점검 6회차에서 두 판의 차이를 만든 변경을 찾았다. Chromium 커밋 5df6fb0767 "Fire scrollend event after layout scroll clamping and anchoring"(crbug 482681552)이 레이아웃 변화로 스크롤이 고정·앵커 조정될 때에도, 진행 중인 애니메이션·제스처가 없으면 `scrollend`를 보내게 했다. 첫 판은 156.0.8070.0이다. 그래서 CI의 153은 보내지 않고 로컬의 158은 보낸다.
+
+- 출처: https://chromiumdash.appspot.com/fetch_commit?commit=5df6fb0767afb2d104a9d5a8aa4172775ef3f75f , https://chromium-review.googlesource.com/c/chromium/src/+/8428159 (확인일 2026-12-07)
+- 한계: 커밋 메시지와 chromiumdash의 판 정보로 확인했다. diff는 읽지 못했고, 되돌림 커밋은 제목 검색으로만 찾아봤다(없음). Safari의 같은 동작은 공식 기록을 찾지 못했다.
+- CI의 Playwright 1.63.0은 Chromium 153이라 156 이후 동작을 돌리지 못한다. 검사는 `scrollend`를 막은 경우와 그대로 둔 경우를 모두 단언하므로 CI 판을 올려도 그대로 쓸 수 있다.
